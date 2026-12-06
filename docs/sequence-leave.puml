@@ -1,0 +1,42 @@
+@startuml sequence-leave
+title 请假审批时序图
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam dpi 130
+
+actor "裁判或选手" as Applicant
+actor "管理人员" as Manager
+participant "请假服务" as Leave
+participant "require_manager" as Role
+database "请假单" as Store
+participant "审计 record" as Audit
+
+Applicant -> Leave : submit_leave(事由, 场次, 请求参数)
+alt 请求参数带有 status
+  Leave --> Applicant : 拒绝\n状态不改变
+else 事由为空或超长
+  Leave --> Applicant : 拒绝\n不保存单据
+else 校验通过
+  Leave -> Store : 插入，状态 = 待审批
+  Leave -> Audit : 操作者、时间、IP\n前后状态：无 → 待审批
+end
+
+Manager -> Leave : decide_leave(action, 驳回原因, 请求参数)
+Leave -> Role : 只读会话用户的 role
+alt 请求参数带有 status
+  Leave --> Manager : 拒绝，保持待审批
+else 不是管理人员，或不是本组
+  Leave --> Manager : 拒绝，保持待审批\n不可见单据的读取返回 404
+else 驳回且原因为空
+  Leave --> Manager : 拒绝，保持待审批
+else 同意，或驳回且已填原因
+  Leave -> Store : 改为已批准或已驳回
+  Leave -> Audit : 操作者、时间、IP、前后状态
+  Leave --> Applicant : 申请人再次读取可见新状态
+end
+
+note over Leave
+  本时序不修改赛程，也不更换主裁。
+end note
+
+@enduml

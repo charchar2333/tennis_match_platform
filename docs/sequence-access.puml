@@ -1,0 +1,24 @@
+@startuml sequence-access
+title 对象级访问时序图
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam dpi 130
+
+actor "当前用户" as User
+participant "报名或请假视图" as View
+participant "visible_to /\nvisible_leave" as Filter
+database "报名记录或请假单" as Store
+
+User -> View : 按标识读取
+View -> Filter : 传入会话中的用户，不读请求里的身份
+Filter -> Store : 按角色附加范围\n选手只含本人\n裁判看不到报名名单\n请假申请人只含本人\n本组管理人员只含本组请假
+
+alt 范围内没有该标识
+  Filter --> View : 空
+  View --> User : HTTP 404\n响应体不含事由、姓名或对阵
+else 在范围内
+  Filter --> View : 该对象
+  View --> User : 仅该对象的字段
+end
+
+@enduml

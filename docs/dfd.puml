@@ -1,0 +1,51 @@
+@startuml dfd
+title 数据流图
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam dpi 130
+
+actor "E1 登录用户" as E1
+actor "E2 恶意用户" as E2
+
+rectangle "P1 认证" as P1
+rectangle "P2 请假" as P2
+rectangle "P3 报名与赛果" as P3
+rectangle "P4 公告" as P4
+rectangle "P5 组织与角色" as P5
+rectangle "P6 查询审计" as P6
+
+database "DS1 账号与锁定" as DS1
+database "DS2 请假单" as DS2
+database "DS3 报名与赛程赛果" as DS3
+database "DS4 公告" as DS4
+database "DS5 审计日志" as DS5
+database "DS6 人员与角色" as DS6
+
+E2 --> P1 : 口令猜测
+E1 --> P1 : 用户名、口令
+P1 --> E1 : 会话，或统一失败提示
+P1 --> DS1 : 读哈希、写失败次数
+P1 --> DS5 : 写登录成败与 IP
+E1 --> P2 : 申请、审批
+P2 --> DS2 : 读写请假单
+P2 --> DS6 : 读角色与工作组
+P2 --> DS5 : 写审批与前后状态
+E1 --> P3 : 报名、读取、发布赛果
+P3 --> DS3
+P3 --> DS6 : 读角色
+P3 --> DS5 : 写赛果发布
+E1 --> P4 : 公告正文
+P4 --> DS4
+P4 --> E1 : 转义后的文本
+E1 --> P5 : 指定新角色
+P5 --> DS6 : 写角色
+P5 --> DS5 : 写角色变更
+E1 --> P6 : 管理人员查询
+P6 --> DS5 : 只读
+
+note bottom of P6
+  查询不提供删除。
+  DS5 的删除接口直接拒绝。
+end note
+
+@enduml

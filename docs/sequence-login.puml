@@ -1,0 +1,33 @@
+@startuml sequence-login
+title 登录失败锁定时序图
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam dpi 130
+
+actor "用户" as User
+participant "登录视图" as View
+participant "login_with_policy" as Policy
+database "账号与 LoginLock" as Store
+participant "审计 record" as Audit
+
+User -> View : 提交用户名和口令
+View -> Policy : login_with_policy
+Policy -> Store : 按用户名读取账号与锁定截止时间
+
+alt 账号存在且仍在锁定期
+  Policy -> Audit : 记录失败、操作者、时间、IP
+  Policy --> User : 「账号已锁定，请稍后再试」\n不建立会话
+else 用户不存在，或口令不匹配
+  Policy -> Store : 仅当账号存在时失败次数加 1
+  alt 该账号连续失败达到 5 次
+    Policy -> Store : locked_until = 现在 + 10 分钟
+  end
+  Policy -> Audit : 记录失败与来源 IP
+  Policy --> User : 「用户名或口令不正确」\n两句原因使用同一句
+else 口令正确且未锁定
+  Policy -> Store : 失败次数清零
+  Policy -> Audit : 记录登录成功与来源 IP
+  Policy --> User : 建立会话
+end
+
+@enduml

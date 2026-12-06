@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <title>校内网球赛事管理平台</title>
+</head>
+<body>
+  <h1>校内网球赛事管理平台</h1>
+  {% if user.is_authenticated %}
+    <p>当前用户 {{ user.username }}</p>
+    <form method="post" action="{% url 'logout' %}">
+      {% csrf_token %}
+      <button type="submit">退出</button>
+    </form>
+  {% else %}
+    <p><a href="{% url 'login' %}">登录</a></p>
+  {% endif %}
+</body>
+</html>
