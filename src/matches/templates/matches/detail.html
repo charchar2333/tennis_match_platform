@@ -1,10 +1,12 @@
 {% extends 'base.html' %}
 {% block title %}{{ tournament.name }}{% endblock %}
 {% block content %}
-  <p><a href="{% url 'tournament-list' %}">返回赛事列表</a></p>
-  <h1>{{ tournament.name }}</h1>
-  <p>{{ tournament.get_event_type_display }} · {% if tournament.published %}已发布{% else %}草稿{% endif %}</p>
-  <p>报名时间 {{ tournament.signup_start|date:"Y-m-d H:i:s" }} 至 {{ tournament.signup_end|date:"Y-m-d H:i:s" }}（北京时间）</p>
+  <section class="court-hero court-hero--detail">
+    <p><a href="{% url 'tournament-list' %}">返回赛事列表</a></p>
+    <h1>{{ tournament.name }}</h1>
+    <p>{{ tournament.get_event_type_display }} · {% if tournament.published %}已发布{% else %}草稿{% endif %}</p>
+    <p>报名时间 {{ tournament.signup_start|date:"Y-m-d H:i:s" }} 至 {{ tournament.signup_end|date:"Y-m-d H:i:s" }}（北京时间）</p>
+  </section>
   {% if can_manage %}
     <div class="actions">
       {% if tournament.published %}

@@ -17,7 +17,7 @@
       {% if user.role != 'staff' %}<a href="{% url 'leave-workspace' %}">请假管理</a>{% endif %}
       <span class="account">{{ user.username }} · {{ user.get_role_display }}</span>
       <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button>退出</button></form>
-    {% else %}
+    {% elif request.resolver_match.url_name != 'login' %}
       <a class="account" href="{% url 'login' %}">登录</a>
     {% endif %}
   </nav></header>
