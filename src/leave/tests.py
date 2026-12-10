@@ -3,6 +3,7 @@ from django.test import TestCase
 
 from audit.models import AuditLog
 from leave.models import LeaveStatus
+from leave.services import LeaveError, decide_leave
 from matches.models import Fixture, Tournament
 from org.models import Role, User, WorkGroup
 from django.utils import timezone
@@ -118,3 +119,31 @@ class LeaveTests(TestCase):
         self.assertEqual(log.before_state, LeaveStatus.PENDING)
         self.assertEqual(log.after_state, LeaveStatus.APPROVED)
         self.assertEqual(log.ip, "127.0.0.1")
+
+    def test_missing_work_group_denies_manager_access(self):
+        leave_id = self._submit()
+        for manager_group, player_group in (
+            (None, None),
+            (None, self.group),
+            (self.group, None),
+        ):
+            with self.subTest(manager_group=manager_group, player_group=player_group):
+                self.manager.work_group = manager_group
+                self.manager.save(update_fields=["work_group"])
+                self.player.work_group = player_group
+                self.player.save(update_fields=["work_group"])
+                leave = self.player.leave_requests.get(pk=leave_id)
+
+                self.client.force_login(self.player)
+                self.assertEqual(self.client.get(f"/leave/{leave_id}/").status_code, 200)
+                self.client.force_login(self.manager)
+                detail = self.client.get(f"/leave/{leave_id}/")
+                self.assertNotContains(detail, leave.reason, status_code=404)
+                decision = self.client.post(f"/leave/{leave_id}/decide/", {"action": "approve"})
+                self.assertEqual(decision.status_code, 404)
+                with self.assertRaises(LeaveError):
+                    decide_leave(self.manager, leave, "approve", "", {}, "127.0.0.1")
+
+                leave.refresh_from_db()
+                self.assertEqual(leave.status, LeaveStatus.PENDING)
+                self.assertFalse(AuditLog.objects.filter(action="leave_decide").exists())

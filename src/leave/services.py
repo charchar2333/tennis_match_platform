@@ -21,6 +21,8 @@ def visible_leave(user, pk):
         return None
     found = LeaveRequest.objects.filter(pk=pk)
     if user.role == Role.MANAGER:
+        if user.work_group_id is None:
+            return None
         return found.filter(applicant__work_group_id=user.work_group_id).first()
     return found.filter(applicant=user).first()
 
@@ -62,7 +64,7 @@ def decide_leave(manager, leave, action, reject_reason, payload, ip):
     if "status" in payload:
         raise DirectStatusError()
     require_manager(manager)
-    if manager.work_group_id != leave.applicant.work_group_id:
+    if manager.work_group_id is None or manager.work_group_id != leave.applicant.work_group_id:
         raise LeaveError("只能审批本组请假")
     if leave.status != LeaveStatus.PENDING:
         raise LeaveError("已结束的请假单不能再次审批")

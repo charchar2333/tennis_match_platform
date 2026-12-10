@@ -1,42 +1,41 @@
 @startuml sequence-leave
-title 请假审批时序图
+title 请假申请与审批
 skinparam shadowing false
 skinparam defaultFontName Microsoft YaHei
 skinparam dpi 130
-
 actor "裁判或选手" as Applicant
-actor "管理人员" as Manager
-participant "请假服务" as Leave
-participant "require_manager" as Role
+participant "请假视图与服务" as Leave
 database "请假单" as Store
-participant "审计 record" as Audit
+participant "审计服务" as Audit
+actor "审批人" as Manager
 
-Applicant -> Leave : submit_leave(事由, 场次, 请求参数)
-alt 请求参数带有 status
-  Leave --> Applicant : 拒绝\n状态不改变
-else 事由为空或超长
-  Leave --> Applicant : 拒绝\n不保存单据
-else 校验通过
-  Leave -> Store : 插入，状态 = 待审批
-  Leave -> Audit : 操作者、时间、IP\n前后状态：无 → 待审批
+== 申请请假 ==
+Applicant -> Leave : 提交场次与事由
+alt 携带目标状态，或事由去除首尾空白后为空、超过 500 字
+  Leave --> Applicant : 400，拒绝申请
+else 场次不存在、赛程未发布或身份与场次不匹配
+  Leave --> Applicant : 400，拒绝申请
+else 已发布赛程，申请人是该场对阵选手之一或该场主裁
+  Leave -> Store : 创建待审批单
+  Leave -> Audit : 记录申请人、IP 及状态变化
+  Leave --> Applicant : 200，返回单号和待审批状态
 end
 
-Manager -> Leave : decide_leave(action, 驳回原因, 请求参数)
-Leave -> Role : 只读会话用户的 role
-alt 请求参数带有 status
-  Leave --> Manager : 拒绝，保持待审批
-else 不是管理人员，或不是本组
-  Leave --> Manager : 拒绝，保持待审批\n不可见单据的读取返回 404
-else 驳回且原因为空
-  Leave --> Manager : 拒绝，保持待审批
-else 同意，或驳回且已填原因
-  Leave -> Store : 改为已批准或已驳回
-  Leave -> Audit : 操作者、时间、IP、前后状态
-  Leave --> Applicant : 申请人再次读取可见新状态
+== 审批请假 ==
+Manager -> Leave : 提交审批动作与驳回原因
+alt 单据不存在或对当前用户不可见（含跨组管理人员）
+  Leave --> Manager : 404
+else 请求直接携带目标状态
+  Leave --> Manager : 400
+else 可见单据，但当前用户没有管理人员角色
+  Leave --> Manager : 403
+else 本组管理人员审批已批准或已驳回的单据
+  Leave --> Manager : 400，保留原状态
+else 驳回原因空白，或审批动作无效
+  Leave --> Manager : 400，保持待审批
+else 本组管理人员审批待审批单，动作有效
+  Leave -> Store : 保存批准或驳回状态，驳回时保存原因
+  Leave -> Audit : 记录审批人、IP 及变更前后状态
+  Leave --> Manager : 200，返回单号和新状态
 end
-
-note over Leave
-  本时序不修改赛程，也不更换主裁。
-end note
-
 @enduml
