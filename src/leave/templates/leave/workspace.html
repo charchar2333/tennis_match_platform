@@ -1,0 +1,110 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>请假管理 · 校内网球赛事管理平台</title>
+  <link rel="stylesheet" href="{% static 'leave/workspace.css' %}">
+</head>
+<body>
+  <main>
+    <h1>请假管理</h1>
+    <p>当前用户 {{ user.username }}</p>
+    <p><a href="{% url 'home' %}">返回首页</a></p>
+    {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+    {% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+
+    {% if can_apply %}
+      <section aria-labelledby="apply-title">
+        <h2 id="apply-title">我的场次</h2>
+        {% if group_message %}
+          {% if error != group_message %}<p>{{ group_message }}</p>{% endif %}
+        {% elif fixtures %}
+          <form method="post" action="{% url 'leave-apply' %}">
+            {% csrf_token %}
+            <p>
+              <label for="fixture">选择已发布场次</label><br>
+              <select name="fixture_id" id="fixture" required>
+                <option value="">请选择</option>
+                {% for fixture in fixtures %}
+                  <option value="{{ fixture.pk }}"{% if fixture.pk|stringformat:"s" == request.POST.fixture_id %} selected{% endif %}>
+                    {{ fixture.tournament.name }} · 场次 {{ fixture.pk }} · {{ fixture.player_a.username }} 对 {{ fixture.player_b.username }}{% if fixture.scheduled_at %} · {{ fixture.scheduled_at|date:"m月d日 H:i" }}{% endif %}{% if fixture.court %} · {{ fixture.court }}{% endif %}
+                  </option>
+                {% endfor %}
+              </select>
+            </p>
+            <p>
+              <label for="reason">请假事由（1–500 字）</label><br>
+              <textarea name="reason" id="reason" rows="3" cols="40" required>{{ request.POST.reason }}</textarea>
+            </p>
+            <p><button type="submit">提交请假申请</button></p>
+          </form>
+        {% else %}
+          <p>暂无可申请请假的已发布场次。</p>
+        {% endif %}
+      </section>
+    {% endif %}
+
+    {% if can_review %}
+      <section aria-labelledby="review-title">
+        <h2 id="review-title">本组待审批</h2>
+        {% for leave in pending %}
+          <article>
+            <h3>{{ leave.fixture.tournament.name }} · 场次 {{ leave.fixture_id }}</h3>
+            <p>{{ leave.applicant.username }} · 请假单 #{{ leave.pk }}</p>
+            <p class="reason">{{ leave.reason }}</p>
+            <form method="post" action="{% url 'leave-review' leave.pk %}">
+              {% csrf_token %}
+              <p>
+                <label for="reject-{{ leave.pk }}">驳回原因（驳回时必填）</label><br>
+                <textarea name="reject_reason" id="reject-{{ leave.pk }}" rows="2" cols="40"></textarea>
+              </p>
+              <p>
+                <button type="submit" name="action" value="approve">同意请假</button>
+                <button type="submit" name="action" value="reject">驳回请假</button>
+              </p>
+            </form>
+          </article>
+        {% empty %}
+          <p>本组暂无待审批申请。</p>
+        {% endfor %}
+      </section>
+    {% endif %}
+
+    {% if can_apply or my_leaves %}
+      <section aria-labelledby="history-title">
+        <h2 id="history-title">我的请假</h2>
+        {% for leave in my_leaves %}
+          <article>
+            <h3>{{ leave.fixture.tournament.name }} · 场次 {{ leave.fixture_id }}</h3>
+            <p>请假单 #{{ leave.pk }} · {{ leave.get_status_display }}</p>
+            <p class="reason">{{ leave.reason }}</p>
+            {% if leave.reject_reason %}
+              <p class="reason"><strong>驳回原因</strong> {{ leave.reject_reason }}</p>
+            {% endif %}
+          </article>
+        {% empty %}
+          <p>你还没有请假记录。</p>
+        {% endfor %}
+      </section>
+    {% endif %}
+
+    <section aria-labelledby="notifications-title">
+      <h2 id="notifications-title">站内通知</h2>
+      {% for notification in notifications %}
+        <article>
+          <h3>{{ notification.get_event_display }}</h3>
+          <p>{{ notification.leave_request.fixture.tournament.name }} · 请假单 #{{ notification.leave_request_id }}</p>
+          <p>
+            {{ notification.leave_request.get_status_display }} ·
+            <time datetime="{{ notification.created_at|date:'c' }}">{{ notification.created_at|date:"m月d日 H:i" }}</time>
+          </p>
+        </article>
+      {% empty %}
+        <p>暂无通知。</p>
+      {% endfor %}
+    </section>
+  </main>
+</body>
+</html>

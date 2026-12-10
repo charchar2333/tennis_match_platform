@@ -8,6 +8,7 @@
   <h1>校内网球赛事管理平台</h1>
   {% if user.is_authenticated %}
     <p>当前用户 {{ user.username }}</p>
+    <p><a href="{% url 'leave-workspace' %}">请假管理</a></p>
     <form method="post" action="{% url 'logout' %}">
       {% csrf_token %}
       <button type="submit">退出</button>
