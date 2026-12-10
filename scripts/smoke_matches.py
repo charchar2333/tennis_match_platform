@@ -3,17 +3,19 @@ import os
 import secrets
 import subprocess
 import sys
-import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from html.parser import HTMLParser
 from http.cookies import SimpleCookie
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Barrier
+from threading import Barrier, Thread
 from urllib.parse import urlencode
 from uuid import uuid4
 from zoneinfo import ZoneInfo
+
+from django.core.servers.basehttp import ThreadedWSGIServer, WSGIRequestHandler
+from django.core.wsgi import get_wsgi_application
 
 
 class Inputs(HTMLParser):
@@ -88,24 +90,19 @@ def main(scratch):
             subprocess.run([sys.executable, "manage.py", *args], cwd=source, env=env, check=True)
     finally:
         password_file.unlink()
-    with (scratch / f"server-{label}.log").open("wb") as log:
-        server = subprocess.Popen(
-            [sys.executable, "manage.py", "runserver", f"127.0.0.1:{port}", "--noreload"],
-            cwd=source, env=env, stdout=log, stderr=log,
-        )
+    os.environ.update(env)
+    sys.path.insert(0, str(source))
+    application = get_wsgi_application()
+    with ThreadedWSGIServer(("127.0.0.1", port), WSGIRequestHandler) as server:
+        server.daemon_threads = False
+        server.set_app(application)
+        serving = Thread(target=server.serve_forever)
+        serving.start()
         try:
-            for attempt in range(40):
-                try:
-                    Session(port).get("/")
-                    break
-                except ConnectionError:
-                    time.sleep(0.25)
-            else:
-                raise RuntimeError("Local server did not start")
             exercise(port, password)
         finally:
-            server.terminate()
-            server.wait(timeout=10)
+            server.shutdown()
+            serving.join()
 
 
 def exercise(port, password):
@@ -182,5 +179,5 @@ def exercise(port, password):
 
 
 if __name__ == "__main__":
-    with TemporaryDirectory(prefix='tennis-smoke-') as scratch:
+    with TemporaryDirectory(prefix="tennis-smoke-") as scratch:
         main(scratch)
