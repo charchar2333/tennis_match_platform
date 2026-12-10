@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}{% if tournament %}报名名单{% else %}我的报名{% endif %}{% endblock %}
+{% block content %}
+  {% if tournament %}
+    <p><a href="{% url 'tournament-detail' tournament.pk %}">返回 {{ tournament.name }}</a></p>
+    <h1>{{ tournament.name }} · 报名名单</h1>
+  {% else %}
+    <h1>我的报名</h1>
+  {% endif %}
+  <ul>
+  {% for registration in registrations %}
+    <li>{% if tournament %}{{ registration.player }}{% else %}
+      <a href="{% url 'tournament-detail' registration.tournament_id %}">{{ registration.tournament.name }}</a>
+    {% endif %} · 已确认</li>
+  {% empty %}<li>暂无报名记录。</li>{% endfor %}
+  </ul>
+{% endblock %}

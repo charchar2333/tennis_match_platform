@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}赛事列表{% endblock %}
+{% block content %}
+  <div class="heading">
+    <h1>赛事</h1>
+    {% if can_manage %}<a class="button" href="{% url 'tournament-create' %}">创建赛事</a>{% endif %}
+  </div>
+  <div class="cards">
+  {% for tournament in tournaments %}
+    <section class="card">
+      <h2><a href="{% url 'tournament-detail' tournament.pk %}">{{ tournament.name }}</a></h2>
+      <p>{{ tournament.get_event_type_display }} · {% if tournament.published %}已发布{% else %}草稿{% endif %}</p>
+      <p>报名时间<br>{{ tournament.signup_start|date:"Y-m-d H:i" }} 至 {{ tournament.signup_end|date:"Y-m-d H:i" }}</p>
+    </section>
+  {% empty %}<p>暂无赛事。</p>{% endfor %}
+  </div>
+{% endblock %}

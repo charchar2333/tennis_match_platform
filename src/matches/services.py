@@ -1,58 +1,215 @@
-"""报名时段与赛果发布。主责：周启泰。对应 SEC-REQ-08、SEC-REQ-11。"""
-from django.db import IntegrityError
+"""赛事、报名、排赛、认领与赛果状态。主责：周启泰。"""
+from django.core.exceptions import PermissionDenied
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from audit.services import record
-from matches.models import Registration
-from org.models import Role
+from matches.models import STAFF_ROLES, Fixture, Registration, Tournament
+from org.models import Role, User
 from org.permissions import require_role
-
-
-class RegistrationError(Exception):
-    pass
-
-
-class DirectResultError(Exception):
-    def __init__(self):
-        super().__init__("请求不得携带目标状态")
 
 
 class MatchError(Exception):
     pass
 
 
-def register_player(player, tournament):
-    now = timezone.now()
-    if player.role != Role.PLAYER:
-        raise RegistrationError("只有选手可以报名")
-    if not tournament.published:
-        raise RegistrationError("赛事未发布")
-    if now < tournament.signup_start or now > tournament.signup_end:
-        raise RegistrationError("不在报名时段")
-    if Registration.objects.filter(tournament=tournament, player=player).exists():
-        raise RegistrationError("不能重复报名")
+class RegistrationError(MatchError):
+    pass
+
+
+class DirectResultError(MatchError):
+    def __init__(self):
+        super().__init__("请求不得携带目标状态")
+
+
+def reject_target_state(payload):
+    if {"status", "published", "schedule_published", "result_published"}.intersection(payload):
+        raise DirectResultError()
+
+
+def _validate_tournament(name, event_type, signup_start, signup_end):
+    if not name.strip() or len(name) > 80:
+        raise MatchError("赛事名称须为 1 至 80 字")
+    if event_type != Tournament.EventType.SINGLES:
+        raise MatchError("目前只接受单打赛事")
+    if signup_end <= signup_start:
+        raise MatchError("报名截止时间必须晚于开始时间")
+
+
+@transaction.atomic
+def create_tournament(staff, *, name, event_type, signup_start, signup_end, ip=None):
+    require_role(staff, *STAFF_ROLES)
+    _validate_tournament(name, event_type, signup_start, signup_end)
+    tournament = Tournament.objects.create(
+        name=name.strip(), event_type=event_type, signup_start=signup_start, signup_end=signup_end
+    )
+    record(actor=staff, action="tournament_create", ip=ip, after=f"tournament={tournament.pk} draft")
+    return tournament
+
+
+@transaction.atomic
+def publish_tournament(staff, tournament, ip=None):
+    require_role(staff, *STAFF_ROLES)
+    _validate_tournament(
+        tournament.name, tournament.event_type, tournament.signup_start, tournament.signup_end
+    )
+    if not Tournament.objects.filter(pk=tournament.pk, published=False).update(published=True):
+        raise MatchError("赛事已发布")
+    record(
+        actor=staff, action="tournament_publish", ip=ip,
+        before="draft", after=f"tournament={tournament.pk} published",
+    )
+
+
+def register_player(player, tournament, ip=None):
     try:
-        return Registration.objects.create(tournament=tournament, player=player)
+        require_role(player, Role.PLAYER)
+    except PermissionDenied as exc:
+        raise RegistrationError("只有选手可以报名") from exc
+    if not tournament.published or tournament.event_type != Tournament.EventType.SINGLES:
+        raise RegistrationError("只能报名已发布的单打赛事")
+    now = timezone.now()
+    if not tournament.signup_start <= now <= tournament.signup_end:
+        raise RegistrationError("不在报名时段")
+    try:
+        with transaction.atomic():
+            registration = Registration.objects.create(tournament=tournament, player=player)
+            record(
+                actor=player, action="player_register", ip=ip,
+                after=f"tournament={tournament.pk} registration={registration.pk}",
+            )
     except IntegrityError as exc:
-        raise RegistrationError("不能重复报名") from exc
+        if Registration.objects.filter(tournament=tournament, player=player).exists():
+            raise RegistrationError("不能重复报名") from exc
+        raise
+    return registration
+
+
+def _validate_schedule(tournament, player_a, player_b, referee, court, scheduled_at):
+    if not tournament.published:
+        raise MatchError("请先发布赛事")
+    if player_a == player_b:
+        raise MatchError("请选择两名不同的选手")
+    registered = Registration.objects.filter(
+        tournament=tournament, player_id__in=(player_a.pk, player_b.pk),
+        player__role=Role.PLAYER, player__is_active=True,
+    )
+    if registered.count() != 2:
+        raise MatchError("对阵双方须为本赛事已报名的选手")
+    if referee and not User.objects.filter(pk=referee.pk, role=Role.REFEREE, is_active=True).exists():
+        raise MatchError("请指定有效的裁判")
+    if not court.strip() or len(court) > 40 or scheduled_at is None:
+        raise MatchError("请填写场次时间和 1 至 40 字的场地")
+
+
+def _schedule_state(fixture):
+    return (
+        f"fixture={fixture.pk} players={fixture.player_a_id},{fixture.player_b_id} "
+        f"referee={fixture.referee_id} time={fixture.scheduled_at} court={fixture.court}"
+    )
+
+
+def _unchanged_schedule(fixture):
+    # Compare the submitted snapshot so a concurrent claim or edit cannot be overwritten.
+    return Fixture.objects.filter(
+        pk=fixture.pk, tournament_id=fixture.tournament_id, player_a_id=fixture.player_a_id,
+        player_b_id=fixture.player_b_id, referee_id=fixture.referee_id,
+        court=fixture.court, scheduled_at=fixture.scheduled_at,
+        schedule_published=fixture.schedule_published, result_published=fixture.result_published,
+    )
+
+
+def save_fixture(staff, tournament, *, player_a, player_b, referee, court,
+                 scheduled_at, fixture=None, ip=None):
+    require_role(staff, *STAFF_ROLES)
+    _validate_schedule(tournament, player_a, player_b, referee, court, scheduled_at)
+    data = dict(player_a=player_a, player_b=player_b, referee=referee,
+                court=court.strip(), scheduled_at=scheduled_at)
+    with transaction.atomic():
+        if fixture is None:
+            fixture = Fixture.objects.create(tournament=tournament, **data)
+            record(actor=staff, action="fixture_create", ip=ip, after=_schedule_state(fixture))
+            return fixture
+        if fixture.tournament_id != tournament.pk or (fixture.result_published and fixture.schedule_published):
+            raise MatchError("无法调整该场次")
+        before = _schedule_state(fixture)
+        current = _unchanged_schedule(fixture)
+        if {player_a.pk, player_b.pk} != {fixture.player_a_id, fixture.player_b_id}:
+            if fixture.result_published:
+                raise MatchError("已有赛果的场次不能更换选手")
+            data["winner"] = None
+        if not current.update(**data):
+            raise MatchError("场次已更新，请刷新后重试")
+        fixture.refresh_from_db()
+        record(actor=staff, action="fixture_adjust", ip=ip, before=before, after=_schedule_state(fixture))
+        return fixture
+
+
+def publish_schedule(staff, fixture, ip=None):
+    require_role(staff, *STAFF_ROLES)
+    _validate_schedule(
+        fixture.tournament, fixture.player_a, fixture.player_b, fixture.referee,
+        fixture.court, fixture.scheduled_at,
+    )
+    with transaction.atomic():
+        if fixture.schedule_published or not _unchanged_schedule(fixture).update(schedule_published=True):
+            raise MatchError("赛程已更新或已发布")
+        record(
+            actor=staff, action="schedule_publish", ip=ip,
+            before="draft", after=f"fixture={fixture.pk} published",
+        )
+
+
+@transaction.atomic
+def claim_fixture(referee, fixture, ip=None):
+    require_role(referee, Role.REFEREE)
+    claimed = Fixture.objects.filter(
+        pk=fixture.pk, tournament__published=True, schedule_published=True,
+        result_published=False, referee__isnull=True,
+    ).update(referee=referee)
+    if not claimed:
+        raise MatchError("该场次目前不可认领")
+    record(
+        actor=referee, action="fixture_claim", ip=ip,
+        before="unassigned", after=f"fixture={fixture.pk} referee={referee.pk}",
+    )
+
+
+def _check_result_fixture(fixture):
+    if not fixture.tournament.published or not fixture.schedule_published:
+        raise MatchError("请先发布赛程")
+    if fixture.result_published:
+        raise MatchError("赛果已发布")
+
+
+def record_result(staff, fixture, winner, loser, payload, ip):
+    require_role(staff, *STAFF_ROLES)
+    reject_target_state(payload)
+    _check_result_fixture(fixture)
+    if not winner or not loser or winner == loser or {winner.pk, loser.pk} != {
+        fixture.player_a_id, fixture.player_b_id,
+    }:
+        raise MatchError("胜负双方须为该场两名不同的参赛选手")
+    with transaction.atomic():
+        if not _unchanged_schedule(fixture).filter(winner_id=fixture.winner_id).update(winner=winner):
+            raise MatchError("场次或赛果已更新，请刷新后重试")
+        record(
+            actor=staff, action="result_record", ip=ip,
+            before="unpublished", after=f"fixture={fixture.pk} winner={winner.pk} loser={loser.pk}",
+        )
 
 
 def publish_result(staff, fixture, winner, payload, ip):
-    if "status" in payload or "result_published" in payload:
-        raise DirectResultError()
-    require_role(staff, Role.MANAGER, Role.STAFF)
-    if winner is None or winner.id not in {fixture.player_a_id, fixture.player_b_id}:
-        raise MatchError("胜者不是该场选手")
-    if fixture.result_published:
-        raise MatchError("赛果已发布")
-    fixture.winner = winner
+    require_role(staff, *STAFF_ROLES)
+    reject_target_state(payload)
+    _check_result_fixture(fixture)
+    if fixture.loser is None or fixture.player_a_id == fixture.player_b_id:
+        raise MatchError("请先登记有效的赛果")
+    if winner is not None and winner.pk != fixture.winner_id:
+        raise MatchError("发布时不能修改已登记的胜者")
+    with transaction.atomic():
+        if not _unchanged_schedule(fixture).filter(winner_id=fixture.winner_id).update(result_published=True):
+            raise MatchError("赛果已更新，请刷新后重试")
+        record(actor=staff, action="result_publish", ip=ip, before="unpublished", after="published")
     fixture.result_published = True
-    fixture.save(update_fields=["winner", "result_published"])
-    record(
-        actor=staff,
-        action="result_publish",
-        ip=ip,
-        before="unpublished",
-        after="published",
-    )
     return fixture

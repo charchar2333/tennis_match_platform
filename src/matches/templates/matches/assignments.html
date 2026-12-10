@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% block title %}我的执裁{% endblock %}
+{% block content %}
+  <div class="heading"><h1>我的执裁</h1><a href="{% url 'leave-workspace' %}">申请请假</a></div>
+  <div class="cards">
+  {% for fixture in fixtures %}
+    <article class="card">
+      <h2><a href="{% url 'tournament-detail' fixture.tournament_id %}">{{ fixture.tournament.name }}</a></h2>
+      <p>#{{ fixture.pk }} {{ fixture.player_a }} 对 {{ fixture.player_b }}</p>
+      <p>{{ fixture.scheduled_at|date:"Y-m-d H:i" }} · {{ fixture.court }}</p>
+    </article>
+  {% empty %}<p>暂无已发布的执裁安排。</p>{% endfor %}
+  </div>
+{% endblock %}

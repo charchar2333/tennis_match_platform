@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+  {% if tournament %}<p><a href="{% url 'tournament-detail' tournament.pk %}">返回 {{ tournament.name }}</a></p>{% endif %}
+  <h1>{{ title }}</h1>
+  <form method="post" class="input-form">
+    {% csrf_token %}
+    {{ form.as_p }}
+    {% if form.signup_start or form.scheduled_at %}<p>时间按北京时间填写。</p>{% endif %}
+    <button>保存</button>
+  </form>
+{% endblock %}

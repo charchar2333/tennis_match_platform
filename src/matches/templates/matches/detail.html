@@ -1,0 +1,105 @@
+{% extends 'base.html' %}
+{% block title %}{{ tournament.name }}{% endblock %}
+{% block content %}
+  <p><a href="{% url 'tournament-list' %}">返回赛事列表</a></p>
+  <h1>{{ tournament.name }}</h1>
+  <p>{{ tournament.get_event_type_display }} · {% if tournament.published %}已发布{% else %}草稿{% endif %}</p>
+  <p>报名时间 {{ tournament.signup_start|date:"Y-m-d H:i:s" }} 至 {{ tournament.signup_end|date:"Y-m-d H:i:s" }}（北京时间）</p>
+  {% if can_manage %}
+    <div class="actions">
+      {% if tournament.published %}
+        <a class="button" href="{% url 'fixture-create' tournament.pk %}">安排场次</a>
+      {% else %}
+        <form method="post" action="{% url 'tournament-publish' tournament.pk %}">
+          {% csrf_token %}<button name="return_to" value="event">发布赛事</button>
+        </form>
+      {% endif %}
+      <a href="{% url 'tournament-registrations' tournament.pk %}">查看报名名单</a>
+    </div>
+  {% elif user.role == 'player' %}
+    {% if registered %}<p>你已报名。</p>
+    {% elif registration_open %}
+      <form method="post" action="{% url 'tournament-register' tournament.pk %}">
+        {% csrf_token %}<button name="return_to" value="event">确认报名</button>
+      </form>
+    {% else %}<p>当前不在报名时段。</p>
+    {% endif %}
+  {% endif %}
+  {% if can_manage and tournament.published %}
+    <section>
+      <h2>排赛管理</h2>
+      {% for fixture in managed_fixtures %}
+        <article class="card">
+          <h3>#{{ fixture.pk }} {{ fixture.player_a }} 对 {{ fixture.player_b }}</h3>
+          <p>{{ fixture.scheduled_at|date:"Y-m-d H:i" }} · {{ fixture.court|default:"待安排" }} · 主裁 {{ fixture.referee|default:"空缺" }}</p>
+          {% if fixture.approved_leave %}<p>本场有已批准的请假单。</p>{% endif %}
+          {% if fixture.result_published %}<p>赛果已发布</p>{% endif %}
+          {% if not fixture.result_published or not fixture.schedule_published %}
+            <div class="actions">
+              <a href="{% url 'fixture-edit' tournament.pk fixture.pk %}">调整场次</a>
+              {% if fixture.schedule_published %}
+                <a href="{% url 'result-record' fixture.pk %}">登记赛果</a>
+                {% if fixture.winner %}
+                  <p>待发布赛果：{{ fixture.winner }} 胜 {{ fixture.loser }}</p>
+                  <form method="post" action="{% url 'publish-result' fixture.pk %}">
+                    {% csrf_token %}<button name="return_to" value="event">发布赛果</button>
+                  </form>
+                {% endif %}
+              {% else %}
+                <form method="post" action="{% url 'schedule-publish' fixture.pk %}">
+                  {% csrf_token %}<button name="return_to" value="event">发布赛程</button>
+                </form>
+              {% endif %}
+            </div>
+          {% endif %}
+        </article>
+      {% empty %}<p>暂无场次。</p>{% endfor %}
+    </section>
+  {% endif %}
+  <section>
+    <h2>已发布赛程</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th scope="col">场次</th><th scope="col">对阵</th><th scope="col">时间</th><th scope="col">场地</th><th scope="col">主裁</th></tr></thead>
+      <tbody>
+      {% for fixture in schedule %}
+        <tr>
+          <td>#{{ fixture.pk }}</td><td>{{ fixture.player_a }} 对 {{ fixture.player_b }}</td>
+          <td>{{ fixture.scheduled_at|date:"Y-m-d H:i" }}</td><td>{{ fixture.court }}</td>
+          <td>
+            {% if fixture.referee %}{{ fixture.referee }}{% if fixture.referee_id == user.pk %}（我的执裁）{% endif %}
+            {% elif user.role == 'referee' and not fixture.result_published %}
+              <form method="post" action="{% url 'fixture-claim' fixture.pk %}">
+                {% csrf_token %}<button name="return_to" value="event">认领主裁</button>
+              </form>
+            {% else %}空缺{% endif %}
+          </td>
+        </tr>
+      {% empty %}<tr><td colspan="5">暂无已发布赛程。</td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+  <div class="cards">
+    <section>
+      <h2>已发布赛果</h2>
+      <table>
+        <thead><tr><th scope="col">场次</th><th scope="col">胜者</th><th scope="col">负者</th></tr></thead>
+        <tbody>
+        {% for fixture in results %}
+          <tr><td>#{{ fixture.pk }}</td><td>{{ fixture.winner }}</td><td>{{ fixture.loser }}</td></tr>
+        {% empty %}<tr><td colspan="3">暂无已发布赛果。</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </section>
+    <section>
+      <h2>积分排名</h2>
+      <table>
+        <thead><tr><th scope="col">名次</th><th scope="col">选手</th><th scope="col">积分</th></tr></thead>
+        <tbody>
+        {% for row in ranking %}
+          <tr><td>{{ row.rank }}</td><td>{{ row.player }}</td><td>{{ row.points }}</td></tr>
+        {% empty %}<tr><td colspan="3">暂无积分。</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </section>
+  </div>
+{% endblock %}

@@ -1,0 +1,26 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}赛事管理{% endblock %} · 校内网球</title>
+  <link rel="stylesheet" href="{% static 'matches/platform.css' %}">
+</head>
+<body>
+  <header class="site-header"><nav aria-label="主导航">
+    <a class="brand" href="{% url 'home' %}">校内网球</a>
+    {% if user.is_authenticated %}
+      <a href="{% url 'tournament-list' %}">赛事</a>
+      {% if user.role == 'player' %}<a href="{% url 'my-registrations' %}">我的报名</a>{% endif %}
+      {% if user.role == 'referee' %}<a href="{% url 'my-fixtures' %}">我的执裁</a>{% endif %}
+      {% if user.role != 'staff' %}<a href="{% url 'leave-workspace' %}">请假管理</a>{% endif %}
+      <span class="account">{{ user.username }} · {{ user.get_role_display }}</span>
+      <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button>退出</button></form>
+    {% else %}
+      <a class="account" href="{% url 'login' %}">登录</a>
+    {% endif %}
+  </nav></header>
+  <main>{% block content %}{% endblock %}</main>
+</body>
+</html>

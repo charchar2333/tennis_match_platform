@@ -4,15 +4,28 @@ from django.db import models
 
 from org.models import Role
 
+STAFF_ROLES = (Role.MANAGER, Role.STAFF)
+
 
 class Tournament(models.Model):
+    class EventType(models.TextChoices):
+        SINGLES = "singles", "单打"
+
     name = models.CharField(max_length=80)
+    event_type = models.CharField(
+        max_length=12, choices=EventType.choices, default=EventType.SINGLES
+    )
     signup_start = models.DateTimeField()
     signup_end = models.DateTimeField()
     published = models.BooleanField(default=False)
 
     class Meta:
         verbose_name = "赛事"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(event_type="singles"), name="tournament_singles_only"
+            ),
+        ]
 
 
 class RegistrationQuerySet(models.QuerySet):
@@ -87,3 +100,11 @@ class Fixture(models.Model):
 
     class Meta:
         verbose_name = "场次"
+
+    @property
+    def loser(self):
+        if self.winner_id == self.player_a_id:
+            return self.player_b
+        if self.winner_id == self.player_b_id:
+            return self.player_a
+        return None

@@ -1,20 +1,11 @@
-<!DOCTYPE html>
-<html lang="zh-Hans">
-<head>
-  <meta charset="utf-8">
-  <title>校内网球赛事管理平台</title>
-</head>
-<body>
+{% extends 'base.html' %}
+{% block title %}首页{% endblock %}
+{% block content %}
   <h1>校内网球赛事管理平台</h1>
   {% if user.is_authenticated %}
-    <p>当前用户 {{ user.username }}</p>
-    <p><a href="{% url 'leave-workspace' %}">请假管理</a></p>
-    <form method="post" action="{% url 'logout' %}">
-      {% csrf_token %}
-      <button type="submit">退出</button>
-    </form>
+    <p><a class="button" href="{% url 'tournament-list' %}">进入赛事</a></p>
+    {% if user.role != 'staff' %}<p><a href="{% url 'leave-workspace' %}">进入请假工作台</a></p>{% endif %}
   {% else %}
-    <p><a href="{% url 'login' %}">登录</a></p>
+    <p><a class="button" href="{% url 'login' %}">登录平台</a></p>
   {% endif %}
-</body>
-</html>
+{% endblock %}
