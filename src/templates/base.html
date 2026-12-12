@@ -1,0 +1,43 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}赛事管理{% endblock %} · 校内网球</title>
+  <link rel="icon" href="{% static 'matches/ball.svg' %}" type="image/svg+xml">
+  <link rel="stylesheet" href="{% static 'matches/platform.css' %}">
+  <script defer src="{% static 'matches/platform.js' %}"></script>
+</head>
+<body>
+  {% with route=request.resolver_match.url_name %}
+  <header class="site-header">
+    <nav class="shell" aria-label="主导航">
+      <a class="brand" href="{% url 'home' %}"><img src="{% static 'matches/ball.svg' %}" width="34" height="34" alt="">校内网球</a>
+      {% if user.is_authenticated %}
+        <div class="nav-links">
+          <a href="{% url 'home' %}" {% if route == 'home' %}aria-current="page"{% endif %}>首页</a>
+          <a href="{% url 'tournament-list' %}" {% if route != 'home' and route != 'my-registrations' and route != 'my-fixtures' %}aria-current="location"{% endif %}>赛事中心</a>
+          {% if user.role == 'player' %}<a href="{% url 'my-registrations' %}" {% if route == 'my-registrations' %}aria-current="page"{% endif %}>我的报名</a>{% endif %}
+          {% if user.role == 'referee' %}<a href="{% url 'my-fixtures' %}" {% if route == 'my-fixtures' %}aria-current="page"{% endif %}>我的执裁</a>{% endif %}
+          {% if user.role != 'staff' %}<a href="{% url 'leave-workspace' %}">请假管理</a>{% endif %}
+        </div>
+        <div class="account">
+          {% include 'icon.html' with name="person" %}
+          <div>{{ user.username }}<small>{{ user.get_role_display }}</small></div>
+          <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="plain" title="退出登录">{% include 'icon.html' with name="exit" %}退出</button></form>
+        </div>
+      {% elif route != 'login' %}
+        <a class="account link" href="{% url 'login' %}">{% include 'icon.html' with name="person" %}登录</a>
+      {% endif %}
+    </nav>
+  </header>
+  {% endwith %}
+  <main class="shell">
+    {% for message in messages %}
+      <p class="feedback" role="status">{% include 'icon.html' with name="check" %}{{ message }}</p>
+    {% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

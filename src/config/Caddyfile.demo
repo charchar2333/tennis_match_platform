@@ -1,0 +1,9 @@
+{$DJANGO_ALLOWED_HOSTS} {
+    handle_path /static/* {
+        root * "{$TENNIS_STATIC_ROOT}"
+        file_server
+    }
+    handle {
+        reverse_proxy 127.0.0.1:8001
+    }
+}

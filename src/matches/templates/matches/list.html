@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block title %}赛事中心{% endblock %}
+{% block content %}
+  <section class="hero">
+    <p class="eyebrow">Tournaments</p>
+    <h1>赛事中心</h1>
+    {% if can_manage %}
+      <a class="button" href="{% url 'tournament-create' %}">{% include 'icon.html' with name="plus" %}创建赛事</a>
+    {% elif user.role == 'referee' %}
+      <a class="button" href="{% url 'my-fixtures' %}">我的执裁 {% include 'icon.html' with name="arrow" %}</a>
+    {% else %}
+      <a class="button" href="{% url 'my-registrations' %}">我的报名 {% include 'icon.html' with name="arrow" %}</a>
+    {% endif %}
+  </section>
+  <div class="heading toolbar">
+    <nav aria-label="按赛事状态筛选" class="filters">
+      {% for key, label in filters.items %}
+        <a href="?status={{ key }}{% if search %}&amp;q={{ search|urlencode }}{% endif %}" {% if key == status %}aria-current="true"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    <form role="search" class="search" method="get">
+      {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+      <input name="q" type="search" value="{{ search }}" placeholder="搜索赛事名称" aria-label="搜索赛事名称" maxlength="80">
+      <button class="plain" aria-label="搜索">{% include 'icon.html' with name="search" %}</button>
+    </form>
+  </div>
+  {% include 'matches/cards.html' %}
+{% endblock %}

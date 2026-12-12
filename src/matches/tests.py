@@ -96,8 +96,14 @@ class MatchFlowTests(TestCase):
             tournament=self.open_event,
             player_a=self.player,
             player_b=self.other,
+            schedule_published=True,
         )
         self.client.force_login(self.staff)
+        recorded = self.client.post(
+            f"/matches/fixtures/{fixture.id}/result/",
+            {"winner_id": self.player.id, "loser_id": self.other.id},
+        )
+        self.assertEqual(recorded.status_code, 302)
         response = self.client.post(
             f"/matches/fixtures/{fixture.id}/publish/",
             {"winner_id": self.player.id},
