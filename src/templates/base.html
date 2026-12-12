@@ -7,6 +7,7 @@
   <title>{% block title %}赛事管理{% endblock %} · 校内网球</title>
   <link rel="icon" href="{% static 'matches/ball.svg' %}" type="image/svg+xml">
   <link rel="stylesheet" href="{% static 'matches/platform.css' %}">
+  {% block styles %}{% endblock %}
   <script defer src="{% static 'matches/platform.js' %}"></script>
 </head>
 <body>
@@ -17,10 +18,11 @@
       {% if user.is_authenticated %}
         <div class="nav-links">
           <a href="{% url 'home' %}" {% if route == 'home' %}aria-current="page"{% endif %}>首页</a>
-          <a href="{% url 'tournament-list' %}" {% if route != 'home' and route != 'my-registrations' and route != 'my-fixtures' %}aria-current="location"{% endif %}>赛事中心</a>
+          <a href="{% url 'tournament-list' %}" {% if route != 'home' and route != 'my-registrations' and route != 'my-fixtures' and route != 'audit-log' %}aria-current="location"{% endif %}>赛事中心</a>
           {% if user.role == 'player' %}<a href="{% url 'my-registrations' %}" {% if route == 'my-registrations' %}aria-current="page"{% endif %}>我的报名</a>{% endif %}
           {% if user.role == 'referee' %}<a href="{% url 'my-fixtures' %}" {% if route == 'my-fixtures' %}aria-current="page"{% endif %}>我的执裁</a>{% endif %}
           {% if user.role != 'staff' %}<a href="{% url 'leave-workspace' %}">请假管理</a>{% endif %}
+          {% if user.role == 'manager' %}<a href="{% url 'audit-log' %}" {% if route == 'audit-log' %}aria-current="page"{% endif %}>审计日志</a>{% endif %}
         </div>
         <div class="account">
           {% include 'icon.html' with name="person" %}
