@@ -1,0 +1,39 @@
+<div class="cards">
+  {% for tournament in tournaments %}
+    <article class="event panel">
+      <div class="row">
+        {% include 'matches/status.html' %}
+        <span class="meta">{% include 'icon.html' with name="racket" %}{{ tournament.get_event_type_display }}</span>
+      </div>
+      <h2><a href="{% url 'tournament-detail' tournament.pk %}">{{ tournament.name }}</a></h2>
+      <dl class="dates">
+        <div><dt>开始报名</dt><dd>{{ tournament.signup_start|date:"Y.m.d　H:i" }}</dd></div>
+        <div><dt>截止报名</dt><dd>{{ tournament.signup_end|date:"Y.m.d　H:i" }}</dd></div>
+      </dl>
+      <div class="row event-bottom">
+        {% if tournament.registered %}
+          <span class="meta positive">{% include 'icon.html' with name="check" %}已报名</span>
+        {% elif tournament.vacancies %}
+          <span class="meta positive">{% include 'icon.html' with name="court" %}{{ tournament.vacancies }} 场可认领</span>
+        {% elif tournament.schedule_count %}
+          <span class="meta">{% include 'icon.html' with name="calendar" %}已发布 {{ tournament.schedule_count }} 场</span>
+        {% elif tournament.published %}
+          <span class="meta">{% include 'icon.html' with name="calendar" %}赛程待发布</span>
+        {% else %}<span class="meta">仅管理端可见</span>{% endif %}
+        <span class="link" aria-hidden="true">查看详情 {% include 'icon.html' with name="arrow" %}</span>
+      </div>
+    </article>
+  {% empty %}
+    <div class="empty panel">
+      {% include 'icon.html' with name="court" %}
+      {% if search or status %}
+        <h2>没有匹配的赛事</h2>
+        <a href="{% url 'tournament-list' %}">清除筛选，查看全部</a>
+      {% elif can_manage %}
+        <h2>还没有赛事</h2><a href="{% url 'tournament-create' %}">创建第一场单打赛事</a>
+      {% else %}
+        <h2>暂无已发布赛事</h2><p>工作人员发布赛事后会显示在这里。</p>
+      {% endif %}
+    </div>
+  {% endfor %}
+</div>

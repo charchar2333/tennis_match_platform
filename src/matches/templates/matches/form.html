@@ -1,12 +1,43 @@
 {% extends 'base.html' %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
-  {% if tournament %}<p><a href="{% url 'tournament-detail' tournament.pk %}">返回 {{ tournament.name }}</a></p>{% endif %}
-  <h1>{{ title }}</h1>
-  <form method="post" class="input-form">
-    {% csrf_token %}
-    {{ form.as_p }}
-    {% if form.signup_start or form.scheduled_at %}<p>时间按北京时间填写。</p>{% endif %}
-    <button>保存</button>
-  </form>
+  <div class="form-page">
+    {% if tournament %}
+      <a class="back" href="{% url 'tournament-detail' tournament.pk %}">{% include 'icon.html' with name="arrow" %}返回 {{ tournament.name }}</a>
+    {% else %}
+      <a class="back" href="{% url 'tournament-list' %}">{% include 'icon.html' with name="arrow" %}返回赛事列表</a>
+    {% endif %}
+    <section class="panel">
+      <div class="form-intro">
+        <h1>{{ title }}</h1>
+        {% if form.winner_id %}
+          {% include 'matches/pair.html' %}
+          <p>登记后需单独发布，发布前可以修改胜负。</p>
+        {% elif form.scheduled_at %}
+          <p>比赛时间按北京时间填写。主裁可留空，发布后由裁判认领。</p>
+          {% if fixture.schedule_published %}<p class="warning">本场赛程已发布，保存后立即生效。{% if fixture.winner %}更换选手会清空待发布的赛果。{% endif %}</p>{% endif %}
+        {% else %}
+          <p>按北京时间填写报名时段，保存草稿后可核对并发布。</p>
+        {% endif %}
+      </div>
+      <form method="post" class="input-form">
+        {% csrf_token %}
+        {% for field in form.hidden_fields %}{{ field }}{{ field.errors }}{% endfor %}
+        {% if form.non_field_errors %}<div class="alert" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+        {% if short_roster %}
+          <p class="alert">可参赛的已报名选手不足两人。<a href="{% url 'tournament-registrations' tournament.pk %}">查看报名名单</a></p>
+        {% endif %}
+        {% for field in form.visible_fields %}
+          <div class="field field-{{ field.name }}">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}{{ field.errors }}
+          </div>
+        {% endfor %}
+        <div class="actions">
+          <a class="button secondary" href="{% if tournament %}{% url 'tournament-detail' tournament.pk %}{% else %}{% url 'tournament-list' %}{% endif %}">取消</a>
+          <button {% if short_roster %}disabled{% endif %}>{% if form.signup_start %}保存草稿{% elif form.winner_id %}保存赛果{% else %}保存场次{% endif %}</button>
+        </div>
+      </form>
+    </section>
+  </div>
 {% endblock %}

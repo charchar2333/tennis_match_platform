@@ -1,0 +1,7 @@
+<div class="pair">
+  <div class="meta"><span class="number">#{{ fixture.pk }}</span>
+    {% if fixture.scheduled_at %}<time datetime="{{ fixture.scheduled_at|date:'c' }}">{{ fixture.scheduled_at|date:"Y.m.d　H:i" }}</time>{% else %}时间待定{% endif %}
+    <span>· {{ fixture.court|default:"场地待定" }}</span>
+  </div>
+  <h3>{{ fixture.player_a }} 对 {{ fixture.player_b }}</h3>
+</div>

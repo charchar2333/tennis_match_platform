@@ -1,28 +1,22 @@
 """赛事管理与已发布内容的浏览入口。"""
 from hashlib import sha256
 
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db.models import Exists, OuterRef
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from audit.services import client_ip
 from leave.models import LeaveRequest, LeaveStatus
 from matches import services
+from matches.catalog import catalog, filtered_catalog, visible_events
 from matches.forms import FixtureForm, ResultForm, TournamentForm
 from matches.models import STAFF_ROLES, Fixture, Registration, Tournament
 from matches.ranking import published_results, standings
 from org.models import Role
 from org.permissions import require_role
-
-
-def _events(user):
-    events = Tournament.objects.all()
-    if user.role in STAFF_ROLES:
-        return events
-    return events.filter(published=True)
 
 
 def _schedules(tournament):
@@ -40,8 +34,9 @@ def _error(request, tournament, exc, status=400):
     return JsonResponse({"error": str(exc)}, status=status)
 
 
-def _done(request, tournament, **data):
+def _done(request, tournament, message, **data):
     if request.POST.get("return_to") == "event":
+        messages.success(request, message)
         return redirect("tournament-detail", pk=tournament.pk)
     return JsonResponse(data)
 
@@ -50,7 +45,7 @@ def _done(request, tournament, **data):
 @require_safe
 def tournament_list(request):
     return render(request, "matches/list.html", {
-        "tournaments": _events(request.user).order_by("-pk"),
+        **filtered_catalog(request.user, request.GET),
         "can_manage": request.user.role in STAFF_ROLES,
     })
 
@@ -59,7 +54,7 @@ def tournament_list(request):
 @require_safe
 def tournament_detail(request, pk):
     user = request.user
-    tournament = get_object_or_404(_events(user), pk=pk)
+    tournament = get_object_or_404(catalog(user), pk=pk)
     can_manage = user.role in STAFF_ROLES
     schedules = _schedules(tournament)
     schedule = schedules.filter(schedule_published=True) if tournament.published else schedules.none()
@@ -72,8 +67,7 @@ def tournament_detail(request, pk):
         "tournament": tournament, "can_manage": can_manage,
         "schedule": schedule, "results": results, "ranking": list(standings(results)),
         "managed_fixtures": managed_fixtures,
-        "registration_open": tournament.signup_start <= timezone.now() <= tournament.signup_end,
-        "registered": user.role == Role.PLAYER and tournament.registrations.filter(player=user).exists(),
+        "registration_count": tournament.registrations.count() if can_manage else None,
     })
 
 
@@ -89,6 +83,7 @@ def tournament_create(request):
         except services.MatchError as exc:
             form.add_error(None, str(exc))
         else:
+            messages.success(request, "赛事草稿已保存，核对报名时间后即可发布。")
             return redirect("tournament-detail", pk=tournament.pk)
     return render(request, "matches/form.html", {"form": form, "title": "创建赛事"},
                   status=400 if form.is_bound else 200)
@@ -104,19 +99,19 @@ def tournament_publish(request, pk):
         services.publish_tournament(request.user, tournament, client_ip(request))
     except services.MatchError as exc:
         return _error(request, tournament, exc)
-    return _done(request, tournament, id=pk, published=True)
+    return _done(request, tournament, "赛事已发布，选手可在报名时段内报名。", id=pk, published=True)
 
 
 @login_required
 @require_POST
 def register(request, pk):
     require_role(request.user, Role.PLAYER)
-    tournament = get_object_or_404(_events(request.user), pk=pk)
+    tournament = get_object_or_404(visible_events(request.user), pk=pk)
     try:
         registration = services.register_player(request.user, tournament, client_ip(request))
     except services.RegistrationError as exc:
         return _error(request, tournament, exc)
-    return _done(request, tournament, id=registration.pk)
+    return _done(request, tournament, "报名已确认，可在「我的报名」查看。", id=registration.pk)
 
 
 @login_required
@@ -186,15 +181,18 @@ def fixture_form(request, pk, fixture_pk=None):
             services.reject_target_state(request.POST)
             if form.cleaned_data.pop("revision") != initial.get("revision", ""):
                 raise services.MatchError("场次已更新，请返回赛事页面后重新打开调整表单")
-            services.save_fixture(
+            saved = services.save_fixture(
                 request.user, tournament, fixture=fixture, ip=client_ip(request), **form.cleaned_data,
             )
         except services.MatchError as exc:
             form.add_error(None, str(exc))
         else:
+            state = "已更新，调整已生效。" if saved.schedule_published else "已保存，发布后其他人才能看到。"
+            messages.success(request, f"第 {saved.pk} 场{state}")
             return redirect("tournament-detail", pk=pk)
     return render(request, "matches/form.html", {
         "form": form, "title": "调整场次" if fixture else "安排场次", "tournament": tournament,
+        "fixture": fixture, "short_roster": form.fields["player_a"].queryset.count() < 2,
     }, status=400 if form.is_bound else 200)
 
 
@@ -208,7 +206,7 @@ def schedule_publish(request, pk):
         services.publish_schedule(request.user, fixture, client_ip(request))
     except services.MatchError as exc:
         return _error(request, fixture.tournament, exc)
-    return _done(request, fixture.tournament, id=pk, schedule_published=True)
+    return _done(request, fixture.tournament, f"第 {pk} 场赛程已发布。", id=pk, schedule_published=True)
 
 
 @login_required
@@ -221,14 +219,17 @@ def fixture_claim(request, pk):
         services.claim_fixture(request.user, fixture, client_ip(request))
     except services.MatchError as exc:
         return _error(request, fixture.tournament, exc, status=409)
-    return _done(request, fixture.tournament, id=pk, referee_id=request.user.pk)
+    return _done(request, fixture.tournament, f"已认领第 {pk} 场，可在「我的执裁」查看。",
+                 id=pk, referee_id=request.user.pk)
 
 
 @login_required
 @require_http_methods(["GET", "POST"])
 def result_record(request, pk):
     require_role(request.user, *STAFF_ROLES)
-    fixture = get_object_or_404(Fixture.objects.select_related("tournament"), pk=pk)
+    fixture = get_object_or_404(
+        Fixture.objects.select_related("tournament", "player_a", "player_b", "winner"), pk=pk,
+    )
     form = ResultForm(
         fixture, request.POST if request.method == "POST" else None,
         initial={"winner_id": fixture.winner, "loser_id": fixture.loser},
@@ -240,9 +241,10 @@ def result_record(request, pk):
         except services.MatchError as exc:
             form.add_error(None, str(exc))
         else:
+            messages.success(request, f"第 {pk} 场赛果已登记，发布后才会计入积分。")
             return redirect("tournament-detail", pk=fixture.tournament_id)
     return render(request, "matches/form.html", {
-        "form": form, "title": "登记赛果", "tournament": fixture.tournament,
+        "form": form, "title": "登记赛果", "tournament": fixture.tournament, "fixture": fixture,
     }, status=400 if form.is_bound else 200)
 
 
@@ -257,4 +259,5 @@ def publish_view(request, pk):
         services.publish_result(request.user, fixture, None, request.POST, client_ip(request))
     except services.MatchError as exc:
         return _error(request, fixture.tournament, exc)
-    return _done(request, fixture.tournament, id=pk, result_published=True)
+    return _done(request, fixture.tournament, f"第 {pk} 场赛果已发布，积分排名已更新。",
+                 id=pk, result_published=True)

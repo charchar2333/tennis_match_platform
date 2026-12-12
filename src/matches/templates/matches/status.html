@@ -1,0 +1,4 @@
+{% if tournament.phase == 'draft' %}<span class="badge draft">草稿</span>
+{% elif tournament.phase == 'open' %}<span class="badge open">报名中</span>
+{% elif tournament.phase == 'upcoming' %}<span class="badge upcoming">报名未开始</span>
+{% else %}<span class="badge">报名已截止</span>{% endif %}

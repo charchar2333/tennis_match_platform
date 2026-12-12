@@ -1,14 +1,29 @@
 {% extends 'base.html' %}
 {% block title %}我的执裁{% endblock %}
 {% block content %}
-  <div class="heading"><h1>我的执裁</h1><a href="{% url 'leave-workspace' %}">申请请假</a></div>
-  <div class="cards">
-  {% for fixture in fixtures %}
-    <article class="card">
-      <h2><a href="{% url 'tournament-detail' fixture.tournament_id %}">{{ fixture.tournament.name }}</a></h2>
-      <p>#{{ fixture.pk }} {{ fixture.player_a }} 对 {{ fixture.player_b }}</p>
-      <p>{{ fixture.scheduled_at|date:"Y-m-d H:i" }} · {{ fixture.court }}</p>
-    </article>
-  {% empty %}<p>暂无已发布的执裁安排。</p>{% endfor %}
-  </div>
+  <section class="hero">
+    <p class="eyebrow">Officiating</p>
+    <h1>我的执裁</h1>
+    <div class="actions">
+      <a class="button" href="{% url 'tournament-list' %}?status=vacant">查找可认领赛事</a>
+      <a class="button outline" href="{% url 'leave-workspace' %}">申请请假</a>
+    </div>
+  </section>
+  <section class="board panel">
+    <div class="board-heading"><h2>{% include 'icon.html' with name="calendar" %}执裁安排</h2><small>共 {{ fixtures|length }} 场</small></div>
+    {% for fixture in fixtures %}
+      <article class="fixture">
+        <div>
+          <a class="link" href="{% url 'tournament-detail' fixture.tournament_id %}">{{ fixture.tournament.name }}</a>
+          {% include 'matches/pair.html' %}
+        </div>
+        {% url 'tournament-detail' fixture.tournament_id as event_url %}
+        {% if fixture.result_published %}
+          <a class="button secondary" href="{{ event_url }}#results">查看赛果</a>
+        {% else %}
+          <a class="button secondary" href="{{ event_url }}#schedule">查看赛程</a>
+        {% endif %}
+      </article>
+    {% empty %}<p class="empty">暂无已发布的执裁安排。认领主裁后，场次会显示在这里。</p>{% endfor %}
+  </section>
 {% endblock %}

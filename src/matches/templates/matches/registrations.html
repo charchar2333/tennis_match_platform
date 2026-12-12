@@ -2,16 +2,29 @@
 {% block title %}{% if tournament %}报名名单{% else %}我的报名{% endif %}{% endblock %}
 {% block content %}
   {% if tournament %}
-    <p><a href="{% url 'tournament-detail' tournament.pk %}">返回 {{ tournament.name }}</a></p>
-    <h1>{{ tournament.name }} · 报名名单</h1>
+    <a class="back" href="{% url 'tournament-detail' tournament.pk %}">{% include 'icon.html' with name="arrow" %}返回 {{ tournament.name }}</a>
+    <section class="hero">
+      <p class="eyebrow">Players</p><h1>报名名单</h1>
+      {% if tournament.published %}<a class="button" href="{% url 'fixture-create' tournament.pk %}">安排场次 {% include 'icon.html' with name="arrow" %}</a>{% endif %}
+    </section>
   {% else %}
-    <h1>我的报名</h1>
+    <section class="hero">
+      <p class="eyebrow">My Events</p>
+      <h1>我的报名</h1>
+      <a class="button" href="{% url 'tournament-list' %}?status=open">查看报名中的赛事 {% include 'icon.html' with name="arrow" %}</a>
+    </section>
   {% endif %}
-  <ul>
-  {% for registration in registrations %}
-    <li>{% if tournament %}{{ registration.player }}{% else %}
-      <a href="{% url 'tournament-detail' registration.tournament_id %}">{{ registration.tournament.name }}</a>
-    {% endif %} · 已确认</li>
-  {% empty %}<li>暂无报名记录。</li>{% endfor %}
-  </ul>
+  <section class="panel board">
+    <div class="board-heading"><h2>{% include 'icon.html' with name="players" %}{{ tournament.name|default:"报名记录" }}</h2><small>共 {{ registrations|length }} {% if tournament %}人{% else %}项{% endif %}</small></div>
+    {% for registration in registrations %}
+      <div class="fixture">
+        {% if tournament %}
+          <strong>{{ registration.player }}</strong>
+        {% else %}
+          <a class="link" href="{% url 'tournament-detail' registration.tournament_id %}">{{ registration.tournament.name }} {% include 'icon.html' with name="arrow" %}</a>
+        {% endif %}
+        <span class="badge open">已确认</span>
+      </div>
+    {% empty %}<p class="empty">暂无报名记录。</p>{% endfor %}
+  </section>
 {% endblock %}

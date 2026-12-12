@@ -67,6 +67,84 @@ class MatchWorkflowTests(TestCase):
     def event_page(self):
         return self.client.get(reverse("tournament-detail", args=[self.event.pk]))
 
+    def test_home_and_catalog_never_list_drafts_for_participants(self):
+        draft = Tournament.objects.create(
+            name="内部草稿", signup_start=self.event.signup_start, signup_end=self.event.signup_end,
+        )
+        self.assertNotContains(self.client.get(reverse("home")), self.event.name)
+        for user in (self.player_a, self.referee):
+            self.client.force_login(user)
+            self.assertNotContains(self.client.get(reverse("home")), draft.name)
+            page = self.client.get(reverse("tournament-list"), {"status": "draft", "q": "内部"})
+            self.assertNotContains(page, draft.name)
+            self.assertContains(page, "没有匹配的赛事")
+        self.client.force_login(self.manager)
+        page = self.client.get(reverse("tournament-list"), {"status": "draft"})
+        self.assertContains(page, draft.name)
+        self.assertNotContains(page, self.event.name)
+
+    def test_catalog_search_and_signup_boundaries_match_detail(self):
+        self.client.force_login(self.player_a)
+        start, end = self.event.signup_start, self.event.signup_end
+        for now, status in (
+            (start - timedelta(seconds=1), "upcoming"), (start, "open"),
+            (end, "open"), (end + timedelta(seconds=1), "closed"),
+        ):
+            with self.subTest(now=now), patch("matches.catalog.timezone.now", return_value=now):
+                page = self.client.get(reverse("tournament-list"), {"status": status, "q": " 测试 "})
+                self.assertContains(page, self.event.name)
+                self.assertEqual("确认报名" in self.event_page().content.decode(), status == "open")
+        page = self.client.get(reverse("tournament-list"), {"q": '<script>alert("x")</script>'})
+        self.assertContains(page, "清除筛选")
+        self.assertNotContains(page, "<script>alert")
+
+    def test_catalog_mine_is_personal_and_registration_has_feedback(self):
+        self.enroll(self.player_b)
+        self.client.force_login(self.player_a)
+        url = reverse("tournament-list")
+        self.assertNotContains(self.client.get(url, {"status": "mine"}), self.event.name)
+        response = self.post("tournament-register", self.event, {"return_to": "event"}, follow=True)
+        self.assertContains(response, "报名已确认")
+        self.assertNotContains(response, "确认报名")
+        self.assertContains(self.client.get(url, {"status": "mine"}), self.event.name)
+        self.assertNotContains(self.event_page(), "报名已确认")
+
+    def test_referee_filter_counts_only_published_vacancies(self):
+        self.fixture(schedule_published=False)
+        self.fixture(referee=self.reserve)
+        self.fixture(result_published=True, winner=self.player_a)
+        self.client.force_login(self.referee)
+        url = reverse("tournament-list")
+        self.assertNotContains(self.client.get(url, {"status": "vacant"}), self.event.name)
+        fixture = self.fixture()
+        page = self.client.get(url, {"status": "vacant"})
+        self.assertContains(page, "1 场可认领")
+        self.assertEqual(page.context["tournaments"][0].schedule_count, 3)
+        self.assertContains(self.event_page(), "认领主裁", count=1)
+        self.post("fixture-claim", fixture, {"return_to": "event"})
+        self.assertNotContains(self.client.get(url, {"status": "vacant"}), self.event.name)
+
+    def test_staff_form_explains_insufficient_roster(self):
+        self.client.force_login(self.staff)
+        url = reverse("fixture-create", args=[self.event.pk])
+        self.enroll(self.player_a)
+        self.assertContains(self.client.get(url), "已报名选手不足两人")
+        self.enroll(self.player_b)
+        self.assertNotContains(self.client.get(url), "已报名选手不足两人")
+
+    def test_publish_confirmation_preserves_reviewed_winner(self):
+        self.client.force_login(self.staff)
+        fixture = self.fixture(winner=self.player_a)
+        self.assertContains(self.event_page(), f'name="winner_id" value="{self.player_a.pk}"')
+        Fixture.objects.filter(pk=fixture.pk).update(winner=self.player_b)
+        response = self.post("publish-result", fixture, {
+            "winner_id": self.player_a.pk, "return_to": "event",
+        })
+        self.assertContains(response, "发布时不能修改已登记的胜者", status_code=400)
+        fixture.refresh_from_db()
+        self.assertFalse(fixture.result_published)
+        self.assertFalse(AuditLog.objects.filter(action="result_publish").exists())
+
     def test_create_and_publish_draft(self):
         self.client.force_login(self.staff)
         response = self.client.post(reverse("tournament-create"), self.event_data())

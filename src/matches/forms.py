@@ -41,8 +41,8 @@ class FixtureForm(forms.Form):
 
 
 class ResultForm(forms.Form):
-    winner_id = forms.ModelChoiceField(label="胜者", queryset=User.objects.none())
-    loser_id = forms.ModelChoiceField(label="负者", queryset=User.objects.none())
+    winner_id = forms.ModelChoiceField(label="胜者", queryset=User.objects.none(), empty_label="请选择胜者")
+    loser_id = forms.ModelChoiceField(label="负者", queryset=User.objects.none(), empty_label="请选择负者")
 
     def __init__(self, fixture, *args, **kwargs):
         super().__init__(*args, **kwargs)

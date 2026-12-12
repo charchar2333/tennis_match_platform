@@ -1,107 +1,113 @@
 {% extends 'base.html' %}
 {% block title %}{{ tournament.name }}{% endblock %}
 {% block content %}
-  <section class="court-hero court-hero--detail">
-    <p><a href="{% url 'tournament-list' %}">返回赛事列表</a></p>
+  <a class="back" href="{% url 'tournament-list' %}">{% include 'icon.html' with name="arrow" %}返回赛事列表</a>
+  <section class="hero hero--detail">
+    <div class="actions">{% include 'matches/status.html' %} {{ tournament.get_event_type_display }}</div>
     <h1>{{ tournament.name }}</h1>
-    <p>{{ tournament.get_event_type_display }} · {% if tournament.published %}已发布{% else %}草稿{% endif %}</p>
-    <p>报名时间 {{ tournament.signup_start|date:"Y-m-d H:i:s" }} 至 {{ tournament.signup_end|date:"Y-m-d H:i:s" }}（北京时间）</p>
-  </section>
-  {% if can_manage %}
-    <div class="actions">
-      {% if tournament.published %}
-        <a class="button" href="{% url 'fixture-create' tournament.pk %}">安排场次</a>
-      {% else %}
-        <form method="post" action="{% url 'tournament-publish' tournament.pk %}">
-          {% csrf_token %}<button name="return_to" value="event">发布赛事</button>
+    <div class="signup-time">
+      {% include 'icon.html' with name="calendar" %}报名时间
+      <span>{{ tournament.signup_start|date:"Y-m-d H:i:s" }}</span> 至
+      <span>{{ tournament.signup_end|date:"Y-m-d H:i:s" }}</span>（北京时间）
+    </div>
+    {% if can_manage %}
+      <div class="actions">
+        {% if tournament.published %}
+          <a class="button" href="{% url 'fixture-create' tournament.pk %}">{% include 'icon.html' with name="plus" %}安排场次</a>
+        {% else %}
+          <form method="post" action="{% url 'tournament-publish' tournament.pk %}"
+                data-confirm="发布「{{ tournament.name }}」后，所有登录用户可查看赛事，选手可在报名时段内直接报名。">
+            {% csrf_token %}<input type="hidden" name="return_to" value="event"><button>发布赛事</button>
+          </form>
+        {% endif %}
+        <a class="button outline" href="{% url 'tournament-registrations' tournament.pk %}">{% include 'icon.html' with name="players" %}查看报名名单 · {{ registration_count }}</a>
+      </div>
+    {% elif user.role == 'player' %}
+      {% if tournament.registered %}
+        <a class="button outline" href="{% url 'my-registrations' %}">{% include 'icon.html' with name="check" %}已报名 · 查看记录</a>
+      {% elif tournament.phase == 'open' %}
+        <form method="post" action="{% url 'tournament-register' tournament.pk %}">
+          {% csrf_token %}<input type="hidden" name="return_to" value="event"><button>确认报名</button>
         </form>
       {% endif %}
-      <a href="{% url 'tournament-registrations' tournament.pk %}">查看报名名单</a>
-    </div>
-  {% elif user.role == 'player' %}
-    {% if registered %}<p>你已报名。</p>
-    {% elif registration_open %}
-      <form method="post" action="{% url 'tournament-register' tournament.pk %}">
-        {% csrf_token %}<button name="return_to" value="event">确认报名</button>
-      </form>
-    {% else %}<p>当前不在报名时段。</p>
     {% endif %}
-  {% endif %}
-  {% if can_manage and tournament.published %}
-    <section>
-      <h2>排赛管理</h2>
-      {% for fixture in managed_fixtures %}
-        <article class="card">
-          <h3>#{{ fixture.pk }} {{ fixture.player_a }} 对 {{ fixture.player_b }}</h3>
-          <p>{{ fixture.scheduled_at|date:"Y-m-d H:i" }} · {{ fixture.court|default:"待安排" }} · 主裁 {{ fixture.referee|default:"空缺" }}</p>
-          {% if fixture.approved_leave %}<p>本场有已批准的请假单。</p>{% endif %}
-          {% if fixture.result_published %}<p>赛果已发布</p>{% endif %}
-          {% if not fixture.result_published or not fixture.schedule_published %}
-            <div class="actions">
-              <a href="{% url 'fixture-edit' tournament.pk fixture.pk %}">调整场次</a>
-              {% if fixture.schedule_published %}
-                <a href="{% url 'result-record' fixture.pk %}">登记赛果</a>
-                {% if fixture.winner %}
-                  <p>待发布赛果：{{ fixture.winner }} 胜 {{ fixture.loser }}</p>
-                  <form method="post" action="{% url 'publish-result' fixture.pk %}">
-                    {% csrf_token %}<button name="return_to" value="event">发布赛果</button>
-                  </form>
-                {% endif %}
-              {% else %}
-                <form method="post" action="{% url 'schedule-publish' fixture.pk %}">
-                  {% csrf_token %}<button name="return_to" value="event">发布赛程</button>
-                </form>
-              {% endif %}
-            </div>
-          {% endif %}
-        </article>
-      {% empty %}<p>暂无场次。</p>{% endfor %}
-    </section>
-  {% endif %}
-  <section>
-    <h2>已发布赛程</h2>
-    <div class="table-wrap"><table>
-      <thead><tr><th scope="col">场次</th><th scope="col">对阵</th><th scope="col">时间</th><th scope="col">场地</th><th scope="col">主裁</th></tr></thead>
-      <tbody>
+  </section>
+
+  {% if not tournament.published %}
+    <p class="empty panel">这是赛事草稿。发布后即可接受报名，至少两名选手报名后可以安排对阵。</p>
+  {% else %}
+    <nav class="sections" aria-label="赛事内容">
+      {% if can_manage %}<a href="#manage">排赛管理 <small>{{ managed_fixtures|length }}</small></a>{% endif %}
+      <a href="#schedule">赛程 <small>{{ schedule|length }}</small></a>
+      <a href="#results">赛果 <small>{{ results|length }}</small></a>
+      <a href="#ranking">积分排名</a>
+    </nav>
+    {% if can_manage %}{% include 'matches/manage.html' %}{% endif %}
+    <section class="panel board" id="schedule" aria-labelledby="schedule-heading">
+      <div class="board-heading">
+        <h2 id="schedule-heading">{% include 'icon.html' with name="calendar" %}已发布赛程</h2>
+        {% if schedule and not can_manage %}
+          <label class="fixture-filter" hidden><input type="checkbox">
+            {% if user.role == 'referee' %}只看可认领{% else %}只看我的场次{% endif %}
+          </label>
+        {% endif %}
+      </div>
       {% for fixture in schedule %}
-        <tr>
-          <td>#{{ fixture.pk }}</td><td>{{ fixture.player_a }} 对 {{ fixture.player_b }}</td>
-          <td>{{ fixture.scheduled_at|date:"Y-m-d H:i" }}</td><td>{{ fixture.court }}</td>
-          <td>
-            {% if fixture.referee %}{{ fixture.referee }}{% if fixture.referee_id == user.pk %}（我的执裁）{% endif %}
+        <article class="fixture" {% if user.role == 'referee' and not fixture.referee and not fixture.result_published or user.pk == fixture.player_a_id or user.pk == fixture.player_b_id %}data-match{% endif %}>
+          {% include 'matches/pair.html' %}
+          <div class="actions">
+            {% if fixture.referee %}
+              {% if fixture.referee_id == user.pk %}<span class="badge open">我的执裁</span>
+              {% else %}<span class="meta">主裁 {{ fixture.referee }}</span>{% endif %}
             {% elif user.role == 'referee' and not fixture.result_published %}
               <form method="post" action="{% url 'fixture-claim' fixture.pk %}">
-                {% csrf_token %}<button name="return_to" value="event">认领主裁</button>
+                {% csrf_token %}<input type="hidden" name="return_to" value="event"><button>认领主裁</button>
               </form>
-            {% else %}空缺{% endif %}
-          </td>
-        </tr>
-      {% empty %}<tr><td colspan="5">暂无已发布赛程。</td></tr>{% endfor %}
-      </tbody>
-    </table></div>
-  </section>
-  <div class="cards">
-    <section>
-      <h2>已发布赛果</h2>
-      <table>
-        <thead><tr><th scope="col">场次</th><th scope="col">胜者</th><th scope="col">负者</th></tr></thead>
-        <tbody>
-        {% for fixture in results %}
-          <tr><td>#{{ fixture.pk }}</td><td>{{ fixture.winner }}</td><td>{{ fixture.loser }}</td></tr>
-        {% empty %}<tr><td colspan="3">暂无已发布赛果。</td></tr>{% endfor %}
-        </tbody>
-      </table>
+            {% else %}<span class="meta">主裁空缺</span>{% endif %}
+            {% if fixture.result_published %}<a class="link" href="#results">查看赛果 {% include 'icon.html' with name="arrow" %}</a>{% endif %}
+          </div>
+        </article>
+      {% empty %}<p class="empty">暂无已发布赛程。</p>{% endfor %}
+      <p class="empty" hidden>没有符合条件的场次。</p>
     </section>
-    <section>
-      <h2>积分排名</h2>
-      <table>
-        <thead><tr><th scope="col">名次</th><th scope="col">选手</th><th scope="col">积分</th></tr></thead>
-        <tbody>
-        {% for row in ranking %}
-          <tr><td>{{ row.rank }}</td><td>{{ row.player }}</td><td>{{ row.points }}</td></tr>
-        {% empty %}<tr><td colspan="3">暂无积分。</td></tr>{% endfor %}
-        </tbody>
-      </table>
+    <section class="panel board" id="results" aria-labelledby="result-heading">
+      <div class="board-heading"><h2 id="result-heading">{% include 'icon.html' with name="court" %}已发布赛果</h2></div>
+      {% if results %}
+        <table>
+          <thead><tr><th scope="col">场次</th><th scope="col">胜者</th><th scope="col">负者</th></tr></thead>
+          <tbody>
+          {% for fixture in results %}
+            <tr><td>#{{ fixture.pk }}</td><td class="positive">{{ fixture.winner }}</td><td>{{ fixture.loser }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      {% else %}<p class="empty">暂无已发布赛果。</p>{% endif %}
     </section>
-  </div>
+    <section class="panel board" id="ranking" aria-labelledby="ranking-heading">
+      <div class="board-heading">
+        <h2 id="ranking-heading">{% include 'icon.html' with name="cup" %}积分排名</h2>
+        <small>仅统计已发布赛果，胜 1 分，负 0 分，同分并列</small>
+      </div>
+      {% if ranking %}
+        <table>
+          <thead><tr><th scope="col">名次</th><th scope="col">选手</th><th scope="col">积分</th></tr></thead>
+          <tbody>
+          {% for row in ranking %}
+            <tr {% if row.rank == 1 %}class="leader"{% endif %}><td>{{ row.rank }}</td><td>{{ row.player }}</td><td>{{ row.points }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      {% else %}<p class="empty">暂无积分。首场赛果发布后将显示排名。</p>{% endif %}
+    </section>
+  {% endif %}
+  {% if can_manage %}
+    <dialog id="confirmation" aria-labelledby="confirm-title" aria-describedby="confirm-description">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-description"></p>
+      <form method="dialog" class="actions">
+        <button value="cancel" class="secondary" autofocus>取消</button>
+        <button value="publish">确认发布</button>
+      </form>
+    </dialog>
+  {% endif %}
 {% endblock %}
