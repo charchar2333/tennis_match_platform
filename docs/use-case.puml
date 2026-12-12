@@ -1,0 +1,106 @@
+@startuml use-case
+title 校内网球赛事管理平台用例图
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam dpi 120
+skinparam nodesep 10
+skinparam ranksep 12
+skinparam usecase {
+  BackgroundColor #F7F4EA
+  BorderColor #5C5346
+}
+skinparam actor {
+  BorderColor #5C5346
+}
+skinparam rectangle {
+  BackgroundColor #FFFcf7
+  BorderColor #5C5346
+}
+
+actor "管理人员" as Admin
+actor "普通工作人员" as Staff
+
+rectangle "校内网球赛事管理平台" {
+  together {
+    usecase "维护工作组\n与人员档案" as UC03
+    usecase "分配角色" as UC04
+    usecase "查看审计日志" as UC05
+    usecase "审批请假" as UC16
+    UC03 -[hidden]down- UC04
+    UC04 -[hidden]down- UC05
+    UC05 -[hidden]down- UC16
+  }
+  together {
+    usecase "创建并发布赛事" as UC08
+    usecase "发布、编辑\n和撤回公告" as UC06
+    usecase "手动排赛" as UC11
+    usecase "登记并发布赛果" as UC13
+    UC08 -[hidden]down- UC06
+    UC06 -[hidden]down- UC11
+    UC11 -[hidden]down- UC13
+  }
+  together {
+    usecase "登录/登出" as UC01
+    usecase "修改口令" as UC02
+    usecase "查看已发布公告" as UC07
+    usecase "查看赛程、\n赛果和排名" as UC14
+    UC01 -[hidden]down- UC02
+    UC02 -[hidden]down- UC07
+    UC07 -[hidden]down- UC14
+  }
+  together {
+    usecase "提交报名" as UC09
+    usecase "查看报名记录" as UC10
+    usecase "认领场次" as UC12
+    usecase "申请请假" as UC15
+    UC09 -[hidden]down- UC10
+    UC10 -[hidden]down- UC12
+    UC12 -[hidden]down- UC15
+  }
+
+  UC02 ..> UC01 : <<include>>
+}
+
+actor "裁判" as Referee
+actor "选手" as Player
+
+Admin -- UC03
+Admin -- UC04
+Admin -- UC05
+Admin -- UC16
+Admin -- UC08
+Admin -- UC06
+Admin -- UC11
+Admin -- UC13
+Admin -- UC01
+Admin -- UC02
+Admin -- UC07
+Admin -- UC14
+Admin -- UC10
+
+Staff -- UC08
+Staff -- UC06
+Staff -- UC11
+Staff -- UC13
+Staff -- UC01
+Staff -- UC02
+Staff -- UC07
+Staff -- UC14
+Staff -- UC10
+
+Referee -- UC12
+Referee -- UC15
+Referee -- UC01
+Referee -- UC02
+Referee -- UC07
+Referee -- UC14
+
+Player -- UC09
+Player -- UC10
+Player -- UC15
+Player -- UC01
+Player -- UC02
+Player -- UC07
+Player -- UC14
+
+@enduml

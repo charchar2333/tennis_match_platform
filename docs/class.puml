@@ -1,0 +1,112 @@
+@startuml class
+title 类图
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Microsoft YaHei
+skinparam dpi 130
+
+enum Role {
+  manager 管理人员
+  staff 普通工作人员
+  referee 裁判
+  player 选手
+}
+
+enum LeaveStatus {
+  pending 待审批
+  approved 已批准
+  rejected 已驳回
+}
+
+enum AnnouncementStatus {
+  published 已发布
+  withdrawn 已撤回
+}
+
+class WorkGroup {
+  name
+}
+
+class User {
+  username
+  password
+  role
+  work_group
+}
+
+class LoginLock {
+  failed_count
+  locked_until
+}
+
+class AuditLog {
+  action
+  ip
+  at
+  before_state
+  after_state
+  delete()
+}
+
+class Announcement {
+  title
+  body
+  status
+}
+
+class Tournament {
+  name
+  signup_start
+  signup_end
+  published
+}
+
+class Registration {
+  visible_to(user)
+}
+
+class Fixture {
+  court
+  scheduled_at
+  schedule_published
+  result_published
+}
+
+class LeaveRequest {
+  reason
+  status
+  reject_reason
+}
+
+WorkGroup "1" o-- "0..*" User
+User --> Role
+User "1" -- "0..1" LoginLock
+User "1" -- "0..*" AuditLog
+User "1" -- "0..*" Announcement
+Announcement --> AnnouncementStatus
+Tournament "1" *-- "0..*" Registration
+User "1" -- "0..*" Registration
+Tournament "1" *-- "0..*" Fixture
+Fixture "0..*" -- "1" User : 选手甲
+Fixture "0..*" -- "1" User : 选手乙
+Fixture "0..*" -- "0..1" User : 主裁
+Fixture "0..*" -- "0..1" User : 胜者
+User "1" -- "0..*" LeaveRequest
+Fixture "1" -- "0..*" LeaveRequest
+LeaveRequest --> LeaveStatus
+
+note bottom of User
+  password 列只保存 PBKDF2 哈希。
+  一名用户至多一个工作组。
+end note
+
+note bottom of AuditLog
+  delete() 与批量删除、批量更新均拒绝。
+end note
+
+note bottom of Registration
+  visible_to 实现在 RegistrationQuerySet。
+  选手只含本人，裁判不含名单。
+end note
+
+@enduml

@@ -1,0 +1,32 @@
+@startuml deployment
+title 部署草图
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam dpi 130
+
+actor "浏览器" as Browser
+
+node "本机演示（本阶段可运行）" as Dev {
+  artifact "Django\nDEBUG 默认关闭\nCSRF、CSP、口令哈希" as App
+  database "SQLite 文件" as SQL
+  App --> SQL : ORM
+}
+
+node "部署目标（本阶段不实施）" as Prod {
+  node "反向代理" as Proxy
+  artifact "Django\nDEBUG=False" as App2
+  database "MySQL\n仅内网" as MY
+  Proxy --> App2 : 内网 HTTP
+  App2 --> MY : ORM
+}
+
+Browser --> App : 本机 HTTP
+Browser --> Proxy : HTTPS
+
+note bottom of Prod
+  HTTPS、SECURE_SSL_REDIRECT
+  与只信任本机代理的来源 IP
+  在部署阶段打开。
+end note
+
+@enduml

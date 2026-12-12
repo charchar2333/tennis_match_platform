@@ -1,0 +1,48 @@
+@startuml component
+title 组件图
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam defaultFontName Microsoft YaHei
+skinparam dpi 130
+
+actor "浏览器" as Browser
+
+package "校内网球赛事管理平台" {
+  component "accounts\n认证与会话" as Accounts
+  component "org\n工作组与角色" as Org
+  component "matches\n赛事、报名、赛果" as Matches
+  component "notice\n公告" as Notice
+  component "leave\n请假" as Leave
+  component "audit\n审计" as Audit
+  component "ORM" as ORM
+}
+
+database "演示：SQLite\n目标：MySQL" as DB
+
+Browser --> Accounts : 登录与后续请求
+Org --> Accounts : 当前用户
+Matches --> Org : 角色
+Leave --> Org : 角色与工作组
+Notice --> Org : 发布者
+Accounts --> Audit : 登录留痕
+Leave --> Audit : 请假留痕
+Matches --> Audit : 赛果留痕
+Org --> Audit : 角色变更留痕
+Accounts --> ORM
+Org --> ORM
+Matches --> ORM
+Notice --> ORM
+Leave --> ORM
+Audit --> ORM
+ORM --> DB
+
+note bottom of ORM
+  业务组件只经 ORM 访问数据
+end note
+
+note bottom of Notice
+  本阶段仅有公告模型。
+  发布、编辑、撤回在后续编码实现。
+end note
+
+@enduml

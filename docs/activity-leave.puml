@@ -1,0 +1,49 @@
+@startuml activity-leave
+title 请假审批活动图
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam activity {
+  BackgroundColor #F7F4EA
+  BorderColor #5C5346
+  DiamondBackgroundColor #FFF8DC
+  DiamondBorderColor #5C5346
+}
+
+start
+:裁判或选手填写请假事由;
+if (输入校验是否通过?) then (不通过)
+  :提示校验错误并返回;
+  stop
+else (通过)
+endif
+:保存请假单，状态为待审批;
+:写入审计日志（提交）：\n操作者、时间、来源 IP；\n状态由无变为待审批;
+
+fork
+  :通知本组管理人员;
+fork again
+  :申请人查看本人请假单状态;
+end fork
+
+if (本组管理人员如何决定?) then (同意)
+  :将状态改为已批准;
+else (驳回)
+  :填写驳回原因;
+  if (驳回原因是否已填写?) then (未填写)
+    :拒绝本次驳回，状态保持待审批;
+    stop
+  else (已填写)
+    :将状态改为已驳回;
+  endif
+endif
+:写入审计日志（审批）：\n操作者、时间、来源 IP，\n并记录变更前后状态;
+:通知申请人;
+stop
+
+legend right
+  本流程不修改赛程，也不更换主裁。
+  获批后的换人与改赛程，
+  由工作人员在「手动排赛」中手工完成。
+endlegend
+
+@enduml

@@ -1,0 +1,89 @@
+"""赛事、报名与场次。主责：周启泰。"""
+from django.conf import settings
+from django.db import models
+
+from org.models import Role
+
+
+class Tournament(models.Model):
+    name = models.CharField(max_length=80)
+    signup_start = models.DateTimeField()
+    signup_end = models.DateTimeField()
+    published = models.BooleanField(default=False)
+
+    class Meta:
+        verbose_name = "赛事"
+
+
+class RegistrationQuerySet(models.QuerySet):
+    def visible_to(self, user):
+        if user is None or not getattr(user, "is_authenticated", False):
+            return self.none()
+        if user.role in {Role.MANAGER, Role.STAFF}:
+            return self
+        if user.role == Role.PLAYER:
+            return self.filter(player=user)
+        return self.none()
+
+
+class Registration(models.Model):
+    tournament = models.ForeignKey(
+        Tournament,
+        on_delete=models.CASCADE,
+        related_name="registrations",
+    )
+    player = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="registrations",
+    )
+
+    objects = RegistrationQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "报名"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tournament", "player"],
+                name="unique_registration_per_player",
+            )
+        ]
+
+
+class Fixture(models.Model):
+    tournament = models.ForeignKey(
+        Tournament,
+        on_delete=models.CASCADE,
+        related_name="fixtures",
+    )
+    player_a = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="fixtures_as_a",
+    )
+    player_b = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="fixtures_as_b",
+    )
+    referee = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="fixtures_as_referee",
+    )
+    court = models.CharField(max_length=40, blank=True)
+    scheduled_at = models.DateTimeField(null=True, blank=True)
+    schedule_published = models.BooleanField(default=False)
+    result_published = models.BooleanField(default=False)
+    winner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="fixtures_won",
+    )
+
+    class Meta:
+        verbose_name = "场次"

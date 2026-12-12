@@ -1,0 +1,13 @@
+main {
+  overflow-wrap: anywhere;
+}
+
+select,
+textarea {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+.reason {
+  white-space: pre-wrap;
+}

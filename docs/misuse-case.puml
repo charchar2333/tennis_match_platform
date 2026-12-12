@@ -1,0 +1,90 @@
+@startuml misuse-case
+title 校内网球赛事管理平台滥用用例图
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam dpi 130
+skinparam nodesep 30
+skinparam ranksep 36
+skinparam usecase {
+  BackgroundColor #F7F4EA
+  BorderColor #5C5346
+}
+skinparam usecase<<misuse>> {
+  BackgroundColor #F8D7DA
+  BorderColor #842029
+}
+skinparam actor {
+  BorderColor #842029
+}
+skinparam rectangle {
+  BackgroundColor #FFFcf7
+  BorderColor #5C5346
+}
+skinparam note {
+  BackgroundColor #FFF8DC
+  BorderColor #8A7340
+}
+left to right direction
+
+actor "恶意用户" as Attacker
+
+rectangle "校内网球赛事管理平台" {
+  usecase "M1 暴力破解口令" as M1 <<misuse>>
+  usecase "M2 越权读取他人\n请假单或报名记录" as M2 <<misuse>>
+  usecase "M3 在公告中注入脚本" as M3 <<misuse>>
+  usecase "M4 普通角色直接调用\n角色分配或审计查询" as M4 <<misuse>>
+
+  M1 -[hidden]down- M2
+  M2 -[hidden]down- M3
+  M3 -[hidden]down- M4
+
+  usecase "登录/登出" as UC01
+  usecase "申请请假\n（查看本人请假）" as UC15
+  usecase "查看报名记录\n（查看本人报名）" as UC10
+  usecase "发布、编辑\n和撤回公告" as UC06
+  usecase "分配角色" as UC04
+  usecase "查看审计日志" as UC05
+
+  UC01 -[hidden]down- UC15
+  UC15 -[hidden]down- UC10
+  UC10 -[hidden]down- UC06
+  UC06 -[hidden]down- UC04
+  UC04 -[hidden]down- UC05
+}
+
+Attacker -- M1
+Attacker -- M2
+Attacker -- M3
+Attacker -- M4
+
+M1 ..> UC01 : <<threatens>>
+M2 ..> UC15 : <<threatens>>
+M2 ..> UC10 : <<threatens>>
+M3 ..> UC06 : <<threatens>>
+M4 ..> UC04 : <<threatens>>
+M4 ..> UC05 : <<threatens>>
+
+note right of M1
+  对策（SEC-REQ-01）：
+  同一账号连续登录失败 5 次，
+  锁定 10 分钟，并记录失败事件与来源 IP。
+end note
+
+note right of M2
+  对策（SEC-REQ-02）：
+  服务端按当前用户过滤，
+  未命中返回 404。
+end note
+
+note right of M3
+  对策（SEC-REQ-03）：
+  模板自动转义，并启用 CSP。
+end note
+
+note right of M4
+  对策（SEC-REQ-06）：
+  服务端校验角色，
+  不信任请求参数里的身份。
+end note
+
+@enduml
