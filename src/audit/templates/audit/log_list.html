@@ -1,0 +1,69 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}审计日志{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'audit/log_list.css' %}">{% endblock %}
+{% block content %}
+  <header class="heading"><h1>审计日志</h1></header>
+  <form method="get" class="panel input-form audit-filters" role="search" aria-label="筛选审计日志">
+    {% for field in form %}
+      <div class="field">
+        {{ field.label_tag }}
+        {{ field }}
+        {{ field.errors }}
+      </div>
+    {% endfor %}
+    <div class="actions">
+      <a class="button outline" href="{% url 'audit-log' %}">清空筛选</a>
+      <button class="button" type="submit">查询</button>
+    </div>
+  </form>
+
+  {% if not form.errors %}
+    <section class="panel board" aria-labelledby="audit-results">
+      <div class="board-heading">
+        <h2 id="audit-results">操作记录</h2>
+        <small>共 {{ page_obj.paginator.count }} 条</small>
+      </div>
+      {% if page_obj.object_list %}
+        <div class="audit-table" role="region" aria-labelledby="audit-results" tabindex="0">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">时间</th>
+                <th scope="col">操作者</th>
+                <th scope="col">操作类型</th>
+                <th scope="col">来源 IP</th>
+                <th scope="col">变更前</th>
+                <th scope="col">变更后</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for log in page_obj %}
+                <tr>
+                  <td><time datetime="{{ log.at|date:'c' }}">{{ log.at|date:'Y-m-d H:i:s' }}</time></td>
+                  <td>{{ log.actor.username|default:"—" }}</td>
+                  <td>{{ log.action }}</td>
+                  <td>{{ log.ip|default:"—" }}</td>
+                  <td>{{ log.before_state|default:"—" }}</td>
+                  <td>{{ log.after_state|default:"—" }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="empty">没有符合条件的日志。</p>
+      {% endif %}
+    </section>
+
+    {% if page_obj.has_other_pages %}
+      <nav class="heading" aria-label="审计日志分页">
+        <span>第 {{ page_obj.number }} 页，共 {{ page_obj.paginator.num_pages }} 页</span>
+        <div class="actions">
+          {% if page_obj.has_previous %}<a class="button outline" href="{% querystring page=page_obj.previous_page_number %}">上一页</a>{% endif %}
+          {% if page_obj.has_next %}<a class="button outline" href="{% querystring page=page_obj.next_page_number %}">下一页</a>{% endif %}
+        </div>
+      </nav>
+    {% endif %}
+  {% endif %}
+{% endblock %}

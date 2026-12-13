@@ -10,6 +10,25 @@ class AuditLogQuerySet(models.QuerySet):
     def update(self, **kwargs):
         raise PermissionError("审计日志不能修改")
 
+    def bulk_create(
+        self,
+        objs,
+        batch_size=None,
+        ignore_conflicts=False,
+        update_conflicts=False,
+        update_fields=None,
+        unique_fields=None,
+    ):
+        if update_conflicts:
+            raise PermissionError("审计日志不能修改")
+        return super().bulk_create(
+            objs,
+            batch_size=batch_size,
+            ignore_conflicts=ignore_conflicts,
+            update_fields=update_fields,
+            unique_fields=unique_fields,
+        )
+
 
 class AuditLog(models.Model):
     actor = models.ForeignKey(
@@ -29,6 +48,11 @@ class AuditLog(models.Model):
 
     class Meta:
         verbose_name = "审计日志"
+
+    def save(self, *, force_insert=False, force_update=False, using=None, update_fields=None):
+        if not self._state.adding or force_update or update_fields is not None:
+            raise PermissionError("审计日志不能修改")
+        super().save(force_insert=True, using=using)
 
     def delete(self, using=None, keep_parents=False):
         raise PermissionError("审计日志不能删除")

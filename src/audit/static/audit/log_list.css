@@ -1,0 +1,21 @@
+.audit-filters {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+.audit-table {
+  overflow-x: auto;
+}
+
+.audit-table:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
+}
+
+.audit-table table {
+  min-width: 52rem;
+  overflow-wrap: anywhere;
+}
+
+.audit-table td {
+  vertical-align: top;
+}
