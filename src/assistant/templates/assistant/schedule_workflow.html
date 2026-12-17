@@ -1,0 +1,135 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}AI 智能排赛 · {{ tournament.name }}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'assistant/assistant.css' %}">{% endblock %}
+{% block scripts %}<script defer src="{% static 'assistant/assistant.js' %}"></script>{% endblock %}
+{% block content %}
+  <a class="back" href="{% url 'tournament-detail' tournament.pk %}">{% include 'icon.html' with name="arrow" %}返回 {{ tournament.name }}</a>
+
+  <section class="hero hero--detail">
+    <div class="ai-status-bar">
+      <span class="ai-pill ai-pill--hero">{% include 'icon.html' with name="sparkles" %}Workflow 1A · Human-in-the-Loop 智能排赛</span>
+      <span class="ai-pill ai-pill--hero">{{ tournament.sport_label }}</span>
+      <span class="ai-pill ai-pill--hero">已报名选手：{{ registration_count }} 人</span>
+      <span class="ai-pill ai-pill--hero">引擎：{% if live_llm_ready %}live_llm + local 兜底{% else %}local_engine{% endif %}</span>
+    </div>
+    <h1>AI 智能排赛：{{ tournament.name }}</h1>
+    <p>AI 仅负责时段/场地/人员硬约束求解并生成排赛草案，对赛程表零写权限；所有场次必须经工作人员人工勾选并确认提交后才落库。</p>
+  </section>
+
+  <section class="workflow-steps" aria-label="四阶段智能排赛流程">
+    <div class="panel workflow-step">
+      <span class="workflow-step__num">Step 01</span>
+      <strong>采集报名与占用</strong>
+      <p>读取本赛事有效报名名单与全平台未结束赛程占用表</p>
+    </div>
+    <div class="panel workflow-step">
+      <span class="workflow-step__num">Step 02</span>
+      <strong>硬约束冲突求解</strong>
+      <p>保证同人不同时、同场不撞车、避开已批准请假窗口</p>
+    </div>
+    <div class="panel workflow-step">
+      <span class="workflow-step__num">Step 03</span>
+      <strong>Schema 校验存草案</strong>
+      <p>拦截非法选手/裁判幻觉 ID，仅写入草案表不写 Fixture</p>
+    </div>
+    <div class="panel workflow-step">
+      <span class="workflow-step__num">Step 04</span>
+      <strong>人工勾选原子落库</strong>
+      <p>勾选确认后复用 save_fixture 生成草稿赛程并记审计</p>
+    </div>
+  </section>
+
+  <section class="panel draft-box" aria-labelledby="plan-config-heading">
+    <h2 id="plan-config-heading">配置智能排赛参数</h2>
+    {% if error %}
+      <div class="alert" role="alert">{{ error }}</div>
+    {% endif %}
+    {% if registration_count < 2 %}
+      <p class="alert">当前已报名选手不足 2 人，暂无法生成智能排赛草案。</p>
+    {% endif %}
+    <form method="post" class="input-form workflow-form">
+      {% csrf_token %}
+      {% for field in form.visible_fields %}
+        {% if field.name == 'assign_referees' %}
+          <div class="field field-assign_referees checkbox-field">
+            {{ field }}
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field.errors }}
+          </div>
+        {% else %}
+          <div class="field field-{{ field.name }}">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {{ field.errors }}
+          </div>
+        {% endif %}
+      {% endfor %}
+      <div class="actions">
+        <a class="button secondary" href="{% url 'tournament-detail' tournament.pk %}">返回赛事</a>
+        <button type="submit" {% if registration_count < 2 %}disabled{% endif %}>{% include 'icon.html' with name="sparkles" %}生成 AI 排赛草案</button>
+      </div>
+    </form>
+  </section>
+
+  {% if pending_draft %}
+    <section class="panel draft-box" aria-labelledby="pending-draft-heading">
+      <div class="row">
+        <h2 id="pending-draft-heading">待人工确认的排赛草案 #{{ pending_draft.pk }}</h2>
+        <div class="actions">
+          <span class="badge draft">{{ pending_draft.get_status_display }}</span>
+          <span class="ai-pill">引擎：{{ pending_draft.engine_mode }}</span>
+        </div>
+      </div>
+      <p class="draft-summary">{{ pending_draft.summary }}</p>
+
+      <div class="actions">
+        <button type="button" class="secondary" data-select-all="true">全选</button>
+        <button type="button" class="secondary" data-select-all="false">取消全选</button>
+      </div>
+
+      <form method="post" action="{% url 'assistant-draft-apply' pending_draft.pk %}" class="proposal-list">
+        {% csrf_token %}
+        {% for item in pending_draft.proposals_json %}
+          <label class="proposal-card">
+            <input type="checkbox" class="draft-proposal-checkbox" name="selected_indices" value="{{ forloop.counter0 }}" checked>
+            <div class="proposal-body">
+              <h3>场次建议 {{ forloop.counter }}：{{ item.player_a_name }} 对 {{ item.player_b_name }}</h3>
+              <div class="proposal-meta">
+                <span>时间：{{ item.scheduled_display }}</span>
+                <span>场地：{{ item.court }}</span>
+                <span>主裁：{{ item.referee_name }}</span>
+              </div>
+              <p class="proposal-reason">{{ item.reason }}</p>
+            </div>
+          </label>
+        {% endfor %}
+        <div class="actions">
+          <button type="submit">{% include 'icon.html' with name="check" %}确认落库所选场次（保存为赛程草稿）</button>
+        </div>
+      </form>
+
+      <form method="post" action="{% url 'assistant-draft-discard' pending_draft.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="secondary">放弃此草案</button>
+      </form>
+    </section>
+  {% endif %}
+
+  {% if drafts %}
+    <section class="panel draft-box" aria-labelledby="draft-history-heading">
+      <h2 id="draft-history-heading">近期排赛草案记录</h2>
+      <div class="history-list">
+        {% for item in drafts %}
+          <div class="history-item">
+            <div class="row">
+              <strong>草案 #{{ item.pk }}（{{ item.proposals_json|length }} 场建议）</strong>
+              <span class="badge {% if item.status == 'pending' %}draft{% elif item.status == 'applied' %}open{% endif %}">{{ item.get_status_display }}</span>
+            </div>
+            <small>发起人：{{ item.created_by.username }} · 引擎：{{ item.engine_mode }} · {{ item.created_at|date:"Y-m-d H:i" }}</small>
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

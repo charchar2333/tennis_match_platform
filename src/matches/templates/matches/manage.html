@@ -15,6 +15,7 @@
           {% elif fixture.result_published %}<span class="badge">赛果已发布</span>
           {% elif fixture.winner %}<span class="badge draft">待发布赛果</span>
           {% else %}<span class="badge open">赛程已发布</span>{% endif %}
+          {% if fixture.score_summary %}<span class="score-tag">{{ fixture.score_summary }}</span>{% endif %}
         </div>
         {% if fixture.approved_leave and not fixture.result_published %}<p class="warning">本场有已批准的请假单，请核对场次安排。</p>{% endif %}
       </div>
@@ -23,6 +24,9 @@
           <span class="positive">{{ fixture.winner }} 胜 {{ fixture.loser }}</span>
         {% else %}
           <a class="link" href="{% url 'fixture-edit' tournament.pk fixture.pk %}">调整场次</a>
+          {% if fixture.approved_leave and not fixture.result_published %}
+            <a class="button ai-accent" href="{% url 'assistant-reassignment-workflow' fixture.pk %}">{% include 'icon.html' with name="sparkles" %}AI 调赛建议</a>
+          {% endif %}
           {% if fixture.schedule_published %}
             <a class="button secondary" href="{% url 'result-record' fixture.pk %}">{% if fixture.winner %}修改赛果{% else %}登记赛果{% endif %}</a>
             {% if fixture.winner %}
@@ -48,7 +52,11 @@
     <div class="empty">
       <h3>暂无场次</h3>
       {% if registration_count < 2 %}至少需要两名选手报名，目前已有 {{ registration_count }} 人。
-      {% else %}<a href="{% url 'fixture-create' tournament.pk %}">安排第一场对阵</a>{% endif %}
+      {% else %}
+        <a href="{% url 'fixture-create' tournament.pk %}">安排第一场对阵</a>
+        ·
+        <a href="{% url 'assistant-schedule-workflow' tournament.pk %}">或使用 AI 智能排赛</a>
+      {% endif %}
     </div>
   {% endfor %}
   <p class="empty" hidden>所有场次的赛果均已发布。</p>

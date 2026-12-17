@@ -27,23 +27,57 @@ def reject_target_state(payload):
         raise DirectResultError()
 
 
-def _validate_tournament(name, event_type, signup_start, signup_end):
+def _has_control_chars(text):
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in text)
+
+
+def _validate_tournament(name, event_type, signup_start, signup_end, format_note=""):
     if not name.strip() or len(name) > 80:
         raise MatchError("赛事名称须为 1 至 80 字")
     if event_type != Tournament.EventType.SINGLES:
         raise MatchError("目前只接受单打赛事")
     if signup_end <= signup_start:
         raise MatchError("报名截止时间必须晚于开始时间")
+    clean_note = (format_note or "").strip()
+    if len(clean_note) > 80 or _has_control_chars(clean_note):
+        raise MatchError("赛制说明长度不能超过 80 字且不可包含控制字符")
 
 
 @transaction.atomic
-def create_tournament(staff, *, name, event_type, signup_start, signup_end, ip=None):
+def create_tournament(
+    staff, *, name, event_type, signup_start, signup_end,
+    sport="tennis", host_club=None, format_note="", ip=None,
+):
+    from sports.models import SportProfile
+
     require_role(staff, *STAFF_ROLES)
-    _validate_tournament(name, event_type, signup_start, signup_end)
+    clean_sport = (sport or "tennis").strip().lower()
+    clean_note = (format_note or "").strip()
+    _validate_tournament(name, event_type, signup_start, signup_end, clean_note)
+    profile = SportProfile.objects.filter(slug=clean_sport).select_related("club_group").first()
+    if clean_sport != "tennis" and profile is None:
+        raise MatchError("请选择有效的运动项目")
+    resolved_club = host_club
+    if resolved_club is None:
+        if profile is not None and profile.club_group_id is not None:
+            resolved_club = profile.club_group
+        elif getattr(staff, "work_group_id", None) is not None:
+            resolved_club = staff.work_group
     tournament = Tournament.objects.create(
-        name=name.strip(), event_type=event_type, signup_start=signup_start, signup_end=signup_end
+        name=name.strip(),
+        sport=clean_sport,
+        host_club=resolved_club,
+        format_note=clean_note,
+        event_type=event_type,
+        signup_start=signup_start,
+        signup_end=signup_end,
     )
-    record(actor=staff, action="tournament_create", ip=ip, after=f"tournament={tournament.pk} draft")
+    record(
+        actor=staff,
+        action="tournament_create",
+        ip=ip,
+        after=f"tournament={tournament.pk} sport={tournament.sport} draft",
+    )
     return tournament
 
 
@@ -138,6 +172,7 @@ def save_fixture(staff, tournament, *, player_a, player_b, referee, court,
             if fixture.result_published:
                 raise MatchError("已有赛果的场次不能更换选手")
             data["winner"] = None
+            data["score_summary"] = ""
         if not current.update(**data):
             raise MatchError("场次已更新，请刷新后重试")
         fixture.refresh_from_db()
@@ -182,7 +217,7 @@ def _check_result_fixture(fixture):
         raise MatchError("赛果已发布")
 
 
-def record_result(staff, fixture, winner, loser, payload, ip):
+def record_result(staff, fixture, winner, loser, payload, ip, score_summary=""):
     require_role(staff, *STAFF_ROLES)
     reject_target_state(payload)
     _check_result_fixture(fixture)
@@ -190,12 +225,20 @@ def record_result(staff, fixture, winner, loser, payload, ip):
         fixture.player_a_id, fixture.player_b_id,
     }:
         raise MatchError("胜负双方须为该场两名不同的参赛选手")
+    clean_score = (score_summary or "").strip()
+    if len(clean_score) > 60 or _has_control_chars(clean_score):
+        raise MatchError("比分详情不能超过 60 字且不可包含控制字符")
     with transaction.atomic():
-        if not _unchanged_schedule(fixture).filter(winner_id=fixture.winner_id).update(winner=winner):
+        if not _unchanged_schedule(fixture).filter(winner_id=fixture.winner_id).update(
+            winner=winner, score_summary=clean_score,
+        ):
             raise MatchError("场次或赛果已更新，请刷新后重试")
+        after = f"fixture={fixture.pk} winner={winner.pk} loser={loser.pk}"
+        if clean_score:
+            after = f"{after} score={clean_score}"
         record(
             actor=staff, action="result_record", ip=ip,
-            before="unpublished", after=f"fixture={fixture.pk} winner={winner.pk} loser={loser.pk}",
+            before="unpublished", after=after,
         )
 
 

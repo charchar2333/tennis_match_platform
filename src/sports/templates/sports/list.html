@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}校园运动百科与社团{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'sports/sports.css' %}">{% endblock %}
+{% block content %}
+  <section class="hero">
+    <p class="eyebrow">Campus Sports Encyclopedia</p>
+    <h1>校园运动百科与社团门户</h1>
+    <div class="actions">
+      {% if can_create %}
+        <a class="button" href="{% url 'sports-create' %}">{% include 'icon.html' with name="plus" %}新增运动专栏</a>
+      {% endif %}
+      {% if user.is_authenticated %}
+        <a class="button outline" href="{% url 'tournament-list' %}">查看全部赛事 {% include 'icon.html' with name="arrow" %}</a>
+        <a class="button outline" href="{% url 'assistant-workspace' %}">{% include 'icon.html' with name="sparkles" %}向 AI 咨询规则与装备</a>
+      {% else %}
+        <a class="button" href="{% url 'login' %}">登录报名参赛 {% include 'icon.html' with name="arrow" %}</a>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="sports-grid" aria-label="校园运动专栏列表">
+    {% for item in sports %}
+      <article class="panel sport-card">
+        <div class="sport-card__top">
+          <span class="sport-card__icon">{% include 'icon.html' with name=item.icon_name %}</span>
+          <span class="badge difficulty-{{ item.difficulty }}">{{ item.get_difficulty_display }}</span>
+        </div>
+        <div>
+          <h2><a href="{% url 'sports-detail' item.slug %}">{{ item.name }}</a></h2>
+          {% if item.english_name %}<span class="sport-card__en">{{ item.english_name }}</span>{% endif %}
+        </div>
+        <p class="sport-card__tagline">{{ item.tagline }}</p>
+        <p class="sport-card__venues"><strong>校内场地：</strong>{{ item.campus_venues|truncatechars:64 }}</p>
+        <div class="sport-card__footer">
+          <span class="meta">
+            {% if item.club_group %}
+              归属社团：{{ item.club_group.name }}
+            {% else %}
+              校体育总会统筹
+            {% endif %}
+            {% if user.is_authenticated and item.event_count %}
+              · {{ item.event_count }} 项赛事
+            {% endif %}
+          </span>
+          <div class="actions">
+            {% if item.editable %}
+              <a class="link" href="{% url 'sports-edit' item.slug %}">维护专栏</a>
+            {% endif %}
+            <a class="link" href="{% url 'sports-detail' item.slug %}">查看百科 {% include 'icon.html' with name="arrow" %}</a>
+          </div>
+        </div>
+      </article>
+    {% empty %}
+      <div class="panel empty">
+        <h2>暂无运动专栏</h2>
+        <p>管理人员可在后台创建校园运动项目百科。</p>
+      </div>
+    {% endfor %}
+  </section>
+{% endblock %}

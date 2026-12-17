@@ -232,12 +232,23 @@ def result_record(request, pk):
     )
     form = ResultForm(
         fixture, request.POST if request.method == "POST" else None,
-        initial={"winner_id": fixture.winner, "loser_id": fixture.loser},
+        initial={
+            "winner_id": fixture.winner,
+            "loser_id": fixture.loser,
+            "score_summary": fixture.score_summary,
+        },
     )
     if form.is_valid():
         try:
-            services.record_result(request.user, fixture, form.cleaned_data["winner_id"],
-                                   form.cleaned_data["loser_id"], request.POST, client_ip(request))
+            services.record_result(
+                request.user,
+                fixture,
+                form.cleaned_data["winner_id"],
+                form.cleaned_data["loser_id"],
+                request.POST,
+                client_ip(request),
+                score_summary=form.cleaned_data.get("score_summary", ""),
+            )
         except services.MatchError as exc:
             form.add_error(None, str(exc))
         else:

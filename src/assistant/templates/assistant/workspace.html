@@ -1,0 +1,125 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}AI 校园体育助手{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'assistant/assistant.css' %}">{% endblock %}
+{% block scripts %}<script defer src="{% static 'assistant/assistant.js' %}"></script>{% endblock %}
+{% block content %}
+  <section class="hero">
+    <p class="eyebrow">Guarded Campus Sports AI Agent</p>
+    <h1>校园运动导览与赛事助手工作台</h1>
+    <div class="ai-status-bar">
+      <span class="ai-pill ai-pill--hero">{% include 'icon.html' with name="shield" %}权限边界：{{ scope_label }}</span>
+      <span class="ai-pill ai-pill--hero">{% include 'icon.html' with name="sparkles" %}运行模式：{% if live_llm_ready %}在线大模型 + 本地兜底{% else %}本地确定性智能引擎{% endif %}</span>
+      <span class="ai-pill ai-pill--hero">只读工具隔离 · 60 秒滑动窗口限流 · 防提示词注入</span>
+    </div>
+  </section>
+
+  <div class="ai-grid">
+    <section class="panel ai-panel" aria-labelledby="chat-heading">
+      <div class="row">
+        <h2 id="chat-heading">{% include 'icon.html' with name="sparkles" %}向 AI 助手提问</h2>
+        <small>支持 1–500 字中文或英文提问</small>
+      </div>
+
+      <div>
+        <small>一键快捷提问（按当前角色定制）：</small>
+        <div class="quick-prompts">
+          {% for prompt in quick_prompts %}
+            <button type="button" class="quick-prompt-btn" data-prompt="{{ prompt }}">{{ prompt }}</button>
+          {% endfor %}
+        </div>
+      </div>
+
+      {% if blocked_banner %}
+        <div class="guardrail-block" role="alert">
+          <strong>{% include 'icon.html' with name="shield" %}安全护栏已阻断本次请求（HTTP 400）</strong>
+          <p>{{ blocked_banner }}</p>
+          <small>已记录审计事件 <code>ai_prompt_blocked</code>，本次请求未调用受控工具与外部模型网关。</small>
+        </div>
+      {% endif %}
+
+      {% if error %}
+        <div class="alert" role="alert">{{ error }}</div>
+      {% endif %}
+
+      <form method="post" class="ai-chat-form">
+        {% csrf_token %}
+        <div class="field">
+          <label for="{{ form.question.id_for_label }}">{{ form.question.label }}</label>
+          {{ form.question }}
+          {{ form.question.errors }}
+        </div>
+        <div class="actions">
+          <small>提示：助手仅可调用绑定您本人会话的 4 个只读工具，绝不越权读取或修改业务数据。</small>
+          <button type="submit">{% include 'icon.html' with name="sparkles" %}发送提问</button>
+        </div>
+      </form>
+
+      {% if result %}
+        <article class="ai-answer-box" aria-label="本次 AI 回复">
+          <div class="row">
+            <strong>AI 助手回复</strong>
+            <span class="ai-pill">引擎：{{ result.engine_mode }}</span>
+          </div>
+          <p class="ai-answer-text">{{ result.answer }}</p>
+
+          <div class="trace-card" aria-label="安全工作流执行轨迹">
+            <h3>{% include 'icon.html' with name="shield" %}安全工作流执行轨迹（Security &amp; Tool Trace）</h3>
+            <div class="trace-tags">
+              <span class="ai-pill">护栏状态：{{ result.guardrail_status }}</span>
+              <span class="ai-pill">数据权限边界：{{ result.scope_label }}</span>
+              <span class="ai-pill">执行引擎：{{ result.engine_mode }}</span>
+            </div>
+            <div class="trace-tags">
+              {% for tool_label in result.tool_badges %}
+                <span class="badge open">已调受控工具：{{ tool_label }}</span>
+              {% endfor %}
+            </div>
+          </div>
+        </article>
+      {% endif %}
+    </section>
+
+    <aside class="panel ai-panel" aria-labelledby="history-heading">
+      <div class="row">
+        <h2 id="history-heading">{% include 'icon.html' with name="shield" %}本人最近交互轨迹</h2>
+        <small>仅本人可见</small>
+      </div>
+      <div class="trace-card">
+        <h3>已启用的安全护栏</h3>
+        <div class="trace-tags">
+          <span class="ai-pill">TM-14 防提示词注入</span>
+          <span class="ai-pill">TM-16 滑动窗口限流</span>
+          <span class="ai-pill">TM-17 HTTPS 防 SSRF</span>
+          <span class="ai-pill">TM-18 纯文本转义防 XSS</span>
+        </div>
+      </div>
+
+      {% if history %}
+        <div class="history-list">
+          {% for item in history %}
+            <article class="history-item">
+              <div class="row">
+                <span class="history-item__q">{{ item.prompt_preview }}</span>
+                <small>{{ item.created_at|date:"m-d H:i" }}</small>
+              </div>
+              {% if item.blocked_reason %}
+                <span class="ai-pill ai-pill--danger">已拦截：{{ item.blocked_reason }}</span>
+              {% else %}
+                <p class="history-item__a">{{ item.response_text|truncatechars:180 }}</p>
+                <div class="trace-tags">
+                  <span class="ai-pill">{{ item.engine_mode }}</span>
+                  {% for badge in item.tool_badges %}
+                    <span class="badge">{{ badge }}</span>
+                  {% endfor %}
+                </div>
+              {% endif %}
+            </article>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="empty">暂无问答记录，点击左侧快捷问题即可体验安全受控的校园体育助手。</p>
+      {% endif %}
+    </aside>
+  </div>
+{% endblock %}
