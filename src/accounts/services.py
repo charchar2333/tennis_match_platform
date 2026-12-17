@@ -1,7 +1,9 @@
-"""登录失败锁定与统一失败提示。主责：李哲。对应 SEC-REQ-01、SEC-REQ-10。"""
+"""登录失败锁定、统一失败提示与口令修改。主责：李哲。对应 UC-02、SEC-REQ-01、SEC-REQ-05、SEC-REQ-10。"""
 from datetime import timedelta
 
 from django.contrib.auth import login as start_session
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
@@ -13,6 +15,10 @@ GENERIC_FAILURE = "用户名或口令不正确"
 LOCKED_MESSAGE = "账号已锁定，请稍后再试"
 FAILURE_LIMIT = 5
 LOCK_MINUTES = 10
+
+
+class PasswordChangeError(Exception):
+    pass
 
 
 class LoginResult:
@@ -70,3 +76,25 @@ def _register_failure(user, now):
 
 def _clear_failures(user):
     LoginLock.objects.filter(user=user).update(failed_count=0, locked_until=None)
+
+
+def change_password(user, old_password, new_password, *, confirm_password=None, ip=None):
+    if user is None or not getattr(user, "is_authenticated", False):
+        raise PasswordChangeError("请先登录")
+    old_value = old_password or ""
+    new_value = new_password or ""
+    if not user.check_password(old_value):
+        raise PasswordChangeError("当前口令不正确")
+    if confirm_password is not None and new_value != confirm_password:
+        raise PasswordChangeError("两次输入的新口令不一致")
+    if old_value == new_value:
+        raise PasswordChangeError("新口令不能与当前口令相同")
+    try:
+        validate_password(new_value, user=user)
+    except ValidationError as exc:
+        raise PasswordChangeError("；".join(exc.messages)) from exc
+    with transaction.atomic():
+        user.set_password(new_value)
+        user.save(update_fields=["password"])
+        record(actor=user, action="password_change", ip=ip, before="", after="")
+    return user

@@ -1,7 +1,8 @@
 // All views and submissions remain accessible through ordinary links and forms.
-const password = document.querySelector(".password input");
-if (password) {
-  const toggle = password.nextElementSibling;
+for (const box of document.querySelectorAll(".password")) {
+  const password = box.querySelector("input");
+  const toggle = box.querySelector("button");
+  if (!password || !toggle) continue;
   toggle.hidden = false;
   toggle.addEventListener("click", () => {
     const show = password.type === "password";

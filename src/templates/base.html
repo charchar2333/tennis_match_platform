@@ -18,15 +18,18 @@
       {% if user.is_authenticated %}
         <div class="nav-links">
           <a href="{% url 'home' %}" {% if route == 'home' %}aria-current="page"{% endif %}>首页</a>
-          <a href="{% url 'tournament-list' %}" {% if route != 'home' and route != 'my-registrations' and route != 'my-fixtures' and route != 'audit-log' %}aria-current="location"{% endif %}>赛事中心</a>
+          <a href="{% url 'tournament-list' %}" {% if route == 'tournament-list' or route == 'tournament-create' or route == 'tournament-detail' or route == 'tournament-registrations' or route == 'fixture-create' or route == 'fixture-edit' or route == 'registration-detail' or route == 'result-record' %}aria-current="location"{% endif %}>赛事中心</a>
+          <a href="{% url 'notice-list' %}" {% if route == 'notice-list' or route == 'notice-create' or route == 'notice-detail' or route == 'notice-edit' or route == 'notice-withdraw' or route == 'notice-publish' %}aria-current="location"{% endif %}>赛事公告</a>
           {% if user.role == 'player' %}<a href="{% url 'my-registrations' %}" {% if route == 'my-registrations' %}aria-current="page"{% endif %}>我的报名</a>{% endif %}
           {% if user.role == 'referee' %}<a href="{% url 'my-fixtures' %}" {% if route == 'my-fixtures' %}aria-current="page"{% endif %}>我的执裁</a>{% endif %}
           {% if user.role != 'staff' %}<a href="{% url 'leave-workspace' %}">请假管理</a>{% endif %}
+          {% if user.role == 'manager' %}<a href="{% url 'org-workspace' %}" {% if route == 'org-workspace' or route == 'org-group-create' or route == 'org-group-edit' or route == 'org-group-delete' or route == 'org-member-create' or route == 'org-member-edit' or route == 'org-member-delete' or route == 'assign-role' %}aria-current="location"{% endif %}>组织管理</a>{% endif %}
           {% if user.role == 'manager' %}<a href="{% url 'audit-log' %}" {% if route == 'audit-log' %}aria-current="page"{% endif %}>审计日志</a>{% endif %}
         </div>
         <div class="account">
           {% include 'icon.html' with name="person" %}
           <div>{{ user.username }}<small>{{ user.get_role_display }}</small></div>
+          <a class="plain" href="{% url 'password-change' %}" {% if route == 'password-change' %}aria-current="page"{% endif %}>修改口令</a>
           <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="plain" title="退出登录">{% include 'icon.html' with name="exit" %}退出</button></form>
         </div>
       {% elif route != 'login' %}

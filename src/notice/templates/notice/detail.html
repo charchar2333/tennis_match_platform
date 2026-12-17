@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}{{ announcement.title }} · 赛事公告{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'notice/notice.css' %}">{% endblock %}
+{% block content %}
+  <div class="form-page">
+    <a class="back" href="{% url 'notice-list' %}">{% include 'icon.html' with name="arrow" %}返回赛事公告</a>
+    {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+    <article class="panel notice-article">
+      <header class="notice-article__header">
+        <div class="notice-card__top">
+          <span class="badge {% if announcement.status == 'published' %}open{% else %}draft{% endif %}">{{ announcement.get_status_display }}</span>
+          <div class="meta">
+            <span>{% include 'icon.html' with name="person" %} 发布者：{{ announcement.author.username }}</span>
+            <span>{% include 'icon.html' with name="clock" %} 更新于 <time datetime="{{ announcement.updated_at|date:'c' }}">{{ announcement.updated_at|date:'Y-m-d H:i' }}</time></span>
+          </div>
+        </div>
+        <h1>{{ announcement.title }}</h1>
+      </header>
+      <div class="notice-body">{{ announcement.body }}</div>
+      {% if can_manage %}
+        <div class="actions notice-article__actions">
+          <a class="button secondary" href="{% url 'notice-edit' announcement.pk %}">编辑公告</a>
+          {% if announcement.status == 'published' %}
+            <form method="post" action="{% url 'notice-withdraw' announcement.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="secondary">撤回公告</button>
+            </form>
+          {% else %}
+            <form method="post" action="{% url 'notice-publish' announcement.pk %}">
+              {% csrf_token %}
+              <button type="submit">重新发布</button>
+            </form>
+          {% endif %}
+        </div>
+      {% endif %}
+    </article>
+  </div>
+{% endblock %}

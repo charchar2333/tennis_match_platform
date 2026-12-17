@@ -1,5 +1,7 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}首页{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'notice/notice.css' %}">{% endblock %}
 {% block content %}
   <section class="hero {% if not user.is_authenticated %}hero--welcome{% else %}hero--home{% endif %}">
     <p class="eyebrow">Campus Tennis</p>
@@ -22,6 +24,34 @@
   {% if user.is_authenticated %}
     <div class="heading"><h2>最近新增</h2><a class="link" href="{% url 'tournament-list' %}">全部赛事 {% include 'icon.html' with name="arrow" %}</a></div>
     {% include 'matches/cards.html' %}
+
+    <div class="heading">
+      <h2>最新赛事公告</h2>
+      <div class="actions">
+        {% if can_manage %}
+          <a class="button secondary" href="{% url 'notice-create' %}">{% include 'icon.html' with name="plus" %}发布公告</a>
+        {% endif %}
+        <a class="link" href="{% url 'notice-list' %}">全部公告 {% include 'icon.html' with name="arrow" %}</a>
+      </div>
+    </div>
+    {% if announcements %}
+      <section class="notice-home-grid" aria-label="最新已发布公告">
+        {% for announcement in announcements %}
+          <article class="panel notice-home-card">
+            <h3><a href="{% url 'notice-detail' announcement.pk %}">{{ announcement.title }}</a></h3>
+            <p class="notice-excerpt">{{ announcement.body|truncatechars:90 }}</p>
+            <div class="notice-home-card__footer">
+              <small>{{ announcement.author.username }} · <time datetime="{{ announcement.updated_at|date:'c' }}">{{ announcement.updated_at|date:'m-d H:i' }}</time></small>
+              <a class="link" href="{% url 'notice-detail' announcement.pk %}">阅读 {% include 'icon.html' with name="arrow" %}</a>
+            </div>
+          </article>
+        {% endfor %}
+      </section>
+    {% else %}
+      <div class="panel empty">
+        <p>目前暂无已发布的赛事公告。</p>
+      </div>
+    {% endif %}
   {% else %}
     <section class="features" aria-label="平台功能">
       <div>{% include 'icon.html' with name="racket" %}<h2>选手参赛</h2><p>在线报名，查看个人赛程与排名</p></div>
