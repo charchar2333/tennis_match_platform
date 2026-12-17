@@ -16,7 +16,7 @@ def visible_events(user):
 def catalog(user):
     now = timezone.now()
     published = Q(published=True, fixtures__schedule_published=True)
-    events = visible_events(user).annotate(
+    events = visible_events(user).select_related("host_club").annotate(
         phase=Case(
             When(published=False, then=Value("draft")),
             When(signup_start__gt=now, then=Value("upcoming")),
@@ -35,6 +35,8 @@ def catalog(user):
 
 
 def filtered_catalog(user, params):
+    from sports.models import SportProfile
+
     filters = {"": "全部", "open": "报名中", "upcoming": "未开始", "closed": "已截止"}
     if user.role in STAFF_ROLES:
         filters["draft"] = "草稿"
@@ -45,8 +47,15 @@ def filtered_catalog(user, params):
     status = params.get("status", "")
     if status not in filters:
         status = ""
+    sports = list(SportProfile.objects.order_by("sort_order", "pk"))
+    valid_sports = {item.slug for item in sports}
+    selected_sport = params.get("sport", "").strip().lower()
+    if selected_sport not in valid_sports:
+        selected_sport = ""
     search = params.get("q", "").strip()[:80]
     events = catalog(user)
+    if selected_sport:
+        events = events.filter(sport=selected_sport)
     if search:
         events = events.filter(name__icontains=search)
     if status == "mine":
@@ -55,4 +64,11 @@ def filtered_catalog(user, params):
         events = events.filter(vacancies__gt=0)
     elif status:
         events = events.filter(phase=status)
-    return {"tournaments": events, "filters": filters, "status": status, "search": search}
+    return {
+        "tournaments": events,
+        "filters": filters,
+        "status": status,
+        "search": search,
+        "sports": sports,
+        "selected_sport": selected_sport,
+    }

@@ -4,11 +4,12 @@
 {% block styles %}<link rel="stylesheet" href="{% static 'notice/notice.css' %}">{% endblock %}
 {% block content %}
   <section class="hero {% if not user.is_authenticated %}hero--welcome{% else %}hero--home{% endif %}">
-    <p class="eyebrow">Campus Tennis</p>
-    <h1>校内网球{% if not user.is_authenticated %}<br>{% endif %}赛事管理平台</h1>
+    <p class="eyebrow">Campus Sports &amp; Club Hub</p>
+    <h1>校园体育赛事{% if not user.is_authenticated %}<br>{% endif %}与社团管理平台</h1>
     <div class="actions">
       {% if user.is_authenticated %}
         <a class="button" href="{% url 'tournament-list' %}">进入赛事中心 {% include 'icon.html' with name="arrow" %}</a>
+        <a class="button outline" href="{% url 'assistant-workspace' %}">{% include 'icon.html' with name="sparkles" %}AI 赛事助手</a>
         {% if can_manage %}
           <a class="button outline" href="{% url 'tournament-create' %}">创建赛事</a>
         {% elif user.role == 'player' %}
@@ -18,11 +19,40 @@
         {% endif %}
       {% else %}
         <a class="button" href="{% url 'login' %}">登录平台 {% include 'icon.html' with name="arrow" %}</a>
+        <a class="button outline" href="{% url 'sports-list' %}">{% include 'icon.html' with name="book" %}浏览运动百科与社团</a>
       {% endif %}
     </div>
   </section>
+
+  {% if sports %}
+    <div class="heading">
+      <h2>校园运动与社团导览</h2>
+      <a class="link" href="{% url 'sports-list' %}">全部运动百科 {% include 'icon.html' with name="arrow" %}</a>
+    </div>
+    <section class="home-sports-grid" aria-label="校园运动项目导览">
+      {% for item in sports|slice:":5" %}
+        <a class="panel home-sport-card" href="{% url 'sports-detail' item.slug %}">
+          <span class="home-sport-card__icon">{% include 'icon.html' with name=item.icon_name %}</span>
+          <h3>{{ item.name }}</h3>
+          <p>{{ item.tagline|truncatechars:42 }}</p>
+          <span class="home-sport-card__club">
+            {% if item.club_group %}{{ item.club_group.name }}{% else %}{{ item.get_difficulty_display }}{% endif %}
+          </span>
+        </a>
+      {% endfor %}
+    </section>
+  {% endif %}
+
   {% if user.is_authenticated %}
-    <div class="heading"><h2>最近新增</h2><a class="link" href="{% url 'tournament-list' %}">全部赛事 {% include 'icon.html' with name="arrow" %}</a></div>
+    <section class="panel ai-banner" aria-label="智能赛事工作流入口">
+      <div class="ai-banner__copy">
+        <h2>{% include 'icon.html' with name="sparkles" %}带安全护栏的 AI 赛事助手与智能工作流</h2>
+        <p>支持运动科普问答、权限隔离的个人赛程/执裁查询与请假文案起草；赛事工作人员可在已发布赛事页一键启动 Human-in-the-Loop 智能排赛与请假替补调赛。</p>
+      </div>
+      <a class="button ai-accent" href="{% url 'assistant-workspace' %}">打开 AI 工作台 {% include 'icon.html' with name="arrow" %}</a>
+    </section>
+
+    <div class="heading"><h2>最近新增赛事</h2><a class="link" href="{% url 'tournament-list' %}">全部赛事 {% include 'icon.html' with name="arrow" %}</a></div>
     {% include 'matches/cards.html' %}
 
     <div class="heading">
@@ -54,9 +84,9 @@
     {% endif %}
   {% else %}
     <section class="features" aria-label="平台功能">
-      <div>{% include 'icon.html' with name="racket" %}<h2>选手参赛</h2><p>在线报名，查看个人赛程与排名</p></div>
-      <div>{% include 'icon.html' with name="court" %}<h2>裁判执裁</h2><p>认领开放场次，查询执裁安排</p></div>
-      <div>{% include 'icon.html' with name="cup" %}<h2>赛事管理</h2><p>创建赛事，编排对阵并发布赛果</p></div>
+      <div>{% include 'icon.html' with name="racket" %}<h2>多运动参赛</h2><p>覆盖网球、羽毛球、乒乓球、匹克球与篮球单挑</p></div>
+      <div>{% include 'icon.html' with name="court" %}<h2>裁判与社团协同</h2><p>社团分级自治维护专栏，裁判在线认领与请假调赛</p></div>
+      <div>{% include 'icon.html' with name="shield" %}<h2>AI 安全工作流</h2><p>智能冲突求解排赛、人机协同确认与全链路审计</p></div>
     </section>
   {% endif %}
 {% endblock %}

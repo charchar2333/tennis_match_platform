@@ -1,0 +1,76 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}{{ sport.name }} · 运动百科{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'sports/sports.css' %}">{% endblock %}
+{% block content %}
+  <a class="back" href="{% url 'sports-list' %}">{% include 'icon.html' with name="arrow" %}返回运动百科列表</a>
+
+  <section class="hero hero--detail">
+    <div class="detail-meta-strip">
+      <span class="sport-pill">{% include 'icon.html' with name=sport.icon_name %}{{ sport.get_difficulty_display }}</span>
+      {% if sport.english_name %}<span>{{ sport.english_name }}</span>{% endif %}
+      {% if sport.club_group %}<span>归属社团：{{ sport.club_group.name }}</span>{% endif %}
+    </div>
+    <h1>{{ sport.name }}</h1>
+    <p>{{ sport.tagline }}</p>
+    <div class="actions">
+      {% if can_edit %}
+        <a class="button" href="{% url 'sports-edit' sport.slug %}">维护本运动专栏</a>
+      {% endif %}
+      {% if user.is_authenticated %}
+        <a class="button outline" href="{% url 'tournament-list' %}?sport={{ sport.slug }}">查看{{ sport.name }}赛事 {% include 'icon.html' with name="arrow" %}</a>
+        <a class="button outline" href="{% url 'assistant-workspace' %}">{% include 'icon.html' with name="sparkles" %}AI 运动导览</a>
+      {% else %}
+        <a class="button" href="{% url 'login' %}">登录参与校内赛事 {% include 'icon.html' with name="arrow" %}</a>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="sport-detail-grid" aria-label="{{ sport.name }}百科详情">
+    <article class="panel sport-section sport-section--wide">
+      <h2>{% include 'icon.html' with name="book" %}运动简介与校园氛围</h2>
+      <p class="sport-body">{{ sport.overview }}</p>
+    </article>
+
+    <article class="panel sport-section">
+      <h2>{% include 'icon.html' with name="cup" %}核心对抗与计分规则</h2>
+      <p class="sport-body">{{ sport.rules_summary }}</p>
+    </article>
+
+    <article class="panel sport-section">
+      <h2>{% include 'icon.html' with name=sport.icon_name %}新手装备与入门指南</h2>
+      <p class="sport-body">{{ sport.equipment_guide }}</p>
+    </article>
+
+    <article class="panel sport-section">
+      <h2>{% include 'icon.html' with name="court" %}校内场地分布与开放说明</h2>
+      <p class="sport-body">{{ sport.campus_venues }}</p>
+    </article>
+
+    <article class="panel sport-section club-card">
+      <h2>{% include 'icon.html' with name="players" %}归属社团与日常活动</h2>
+      <p class="meta">
+        <strong>维护社团：</strong>
+        {% if sport.club_group %}{{ sport.club_group.name }}{% else %}校体育总会统筹（暂未绑定单项社团）{% endif %}
+      </p>
+      <p class="sport-body">{{ sport.club_intro|default:"该运动专栏由校园体育社团与赛事管理团队共同维护，欢迎同学关注最新活动与赛事公告。" }}</p>
+    </article>
+  </section>
+
+  {% if user.is_authenticated %}
+    <div class="heading">
+      <h2>{{ sport.name }}关联赛事</h2>
+      <a class="link" href="{% url 'tournament-list' %}?sport={{ sport.slug }}">在赛事中心筛选 {% include 'icon.html' with name="arrow" %}</a>
+    </div>
+    {% include 'matches/cards.html' %}
+  {% endif %}
+
+  {% if other_sports %}
+    <div class="heading"><h2>探索其他校园运动</h2></div>
+    <nav class="other-sports-bar" aria-label="其他运动项目">
+      {% for item in other_sports %}
+        <a href="{% url 'sports-detail' item.slug %}">{% include 'icon.html' with name=item.icon_name %}{{ item.name }}</a>
+      {% endfor %}
+    </nav>
+  {% endif %}
+{% endblock %}

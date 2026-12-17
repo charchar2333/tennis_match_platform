@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}{{ title }}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'sports/sports.css' %}">{% endblock %}
+{% block content %}
+  <div class="form-page">
+    {% if sport %}
+      <a class="back" href="{% url 'sports-detail' sport.slug %}">{% include 'icon.html' with name="arrow" %}返回 {{ sport.name }} 专栏</a>
+    {% else %}
+      <a class="back" href="{% url 'sports-list' %}">{% include 'icon.html' with name="arrow" %}返回运动百科列表</a>
+    {% endif %}
+    <section class="panel">
+      <div class="form-intro">
+        <h1>{{ title }}</h1>
+        {% if is_manager %}
+          <p>管理员可维护全部运动百科内容，并绑定负责日常运营的校园体育社团（工作组）。所有文本以纯文本安全转义展示。</p>
+        {% else %}
+          <p>当前以归属社团「{{ sport.club_group.name }}」工作人员身份维护本社团专栏，仅可更新科普内容与社团介绍，不可更改社团归属。</p>
+        {% endif %}
+      </div>
+      <form method="post" class="input-form sport-form">
+        {% csrf_token %}
+        {% if form.non_field_errors %}<div class="alert" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+        {% for field in form.visible_fields %}
+          <div class="field field-{{ field.name }}">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.help_text %}<small class="help-text">{{ field.help_text }}</small>{% endif %}
+            {{ field.errors }}
+          </div>
+        {% endfor %}
+        <div class="actions">
+          <a class="button secondary" href="{% if sport %}{% url 'sports-detail' sport.slug %}{% else %}{% url 'sports-list' %}{% endif %}">取消</a>
+          <button type="submit">{{ submit_label }}</button>
+        </div>
+      </form>
+    </section>
+  </div>
+{% endblock %}

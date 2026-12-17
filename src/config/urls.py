@@ -11,4 +11,6 @@ urlpatterns = [
     path("leave/", include("leave.urls")),
     path("matches/", include("matches.urls")),
     path("notice/", include("notice.urls")),
+    path("sports/", include("sports.urls")),
+    path("assistant/", include("assistant.urls")),
 ]

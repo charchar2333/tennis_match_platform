@@ -3,7 +3,13 @@
 {% block content %}
   <a class="back" href="{% url 'tournament-list' %}">{% include 'icon.html' with name="arrow" %}返回赛事列表</a>
   <section class="hero hero--detail">
-    <div class="actions">{% include 'matches/status.html' %} {{ tournament.get_event_type_display }}</div>
+    <div class="detail-meta-strip">
+      {% include 'matches/status.html' %}
+      <span class="sport-pill">{% include 'icon.html' with name=tournament.sport_icon %}{{ tournament.sport_label }}</span>
+      <span>{{ tournament.get_event_type_display }}</span>
+      {% if tournament.host_club %}<span>承办社团：{{ tournament.host_club.name }}</span>{% endif %}
+      {% if tournament.format_note %}<span>赛制：{{ tournament.format_note }}</span>{% endif %}
+    </div>
     <h1>{{ tournament.name }}</h1>
     <div class="signup-time">
       {% include 'icon.html' with name="calendar" %}报名时间
@@ -14,6 +20,7 @@
       <div class="actions">
         {% if tournament.published %}
           <a class="button" href="{% url 'fixture-create' tournament.pk %}">{% include 'icon.html' with name="plus" %}安排场次</a>
+          <a class="button outline" href="{% url 'assistant-schedule-workflow' tournament.pk %}">{% include 'icon.html' with name="sparkles" %}AI 智能排赛</a>
         {% else %}
           <form method="post" action="{% url 'tournament-publish' tournament.pk %}"
                 data-confirm="发布「{{ tournament.name }}」后，所有登录用户可查看赛事，选手可在报名时段内直接报名。">
@@ -74,10 +81,10 @@
       <div class="board-heading"><h2 id="result-heading">{% include 'icon.html' with name="court" %}已发布赛果</h2></div>
       {% if results %}
         <table>
-          <thead><tr><th scope="col">场次</th><th scope="col">胜者</th><th scope="col">负者</th></tr></thead>
+          <thead><tr><th scope="col">场次</th><th scope="col">胜者</th><th scope="col">负者</th><th scope="col">比分详情</th></tr></thead>
           <tbody>
           {% for fixture in results %}
-            <tr><td>#{{ fixture.pk }}</td><td class="positive">{{ fixture.winner }}</td><td>{{ fixture.loser }}</td></tr>
+            <tr><td>#{{ fixture.pk }}</td><td class="positive">{{ fixture.winner }}</td><td>{{ fixture.loser }}</td><td>{% if fixture.score_summary %}<span class="score-tag">{{ fixture.score_summary }}</span>{% else %}<small>—</small>{% endif %}</td></tr>
           {% endfor %}
           </tbody>
         </table>
