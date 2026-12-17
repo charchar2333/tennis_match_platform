@@ -86,7 +86,8 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .account { margin-left: auto; line-height: 1.4; font-size: .9rem; font-weight: 600; }
 .account > .icon { width: 2.25rem; height: 2.25rem; padding: .5rem; border-radius: 50%; background: #edf4eb; }
 .account small { display: block; font-weight: 400; font-size: .77rem; }
-.account .plain { margin-left: .5rem; font-size: .9rem; white-space: nowrap; }
+.account .plain { margin-left: .5rem; font-size: .9rem; white-space: nowrap; text-decoration: none; border-radius: .5rem; }
+.account a.plain[aria-current="page"] { font-weight: 700; background: #e9f3ed; }
 .nav-links { align-self: stretch; align-items: stretch; gap: clamp(1rem, 2.6vw, 2.2rem); }
 .nav-links a {
   display: flex;
@@ -262,11 +263,12 @@ th:first-child { width: 22%; }
 .form-intro p:not(.warning) { color: var(--muted); font-size: .95rem; }
 .form-intro h1, .form-intro .pair { margin-bottom: .65rem; }
 .input-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.45rem; }
+.input-form--stack { grid-template-columns: minmax(0, 1fr); }
 .input-form > :not(.field), .field-name, .field-event_type, .field-referee { grid-column: 1 / -1; }
 .input-form .actions, dialog .actions { justify-content: flex-end; margin-top: .75rem; }
 label { display: block; font-weight: 600; }
 .field label { margin-bottom: .5rem; }
-input:not([type="checkbox"]), select {
+input:not([type="checkbox"]), select, textarea {
   font: inherit;
   border: 1px solid #bccfc4;
   background-color: #fff;
@@ -277,9 +279,10 @@ input:not([type="checkbox"]), select {
   width: 100%;
   min-height: 2.85rem;
 }
-input::placeholder { color: #677d72; }
-.search input[type="search"], .login-portal .password input { padding-right: 3rem; }
-input:focus, select:focus { outline: 2px solid var(--green); outline-offset: 1px; }
+textarea { resize: vertical; line-height: 1.6; }
+input::placeholder, textarea::placeholder { color: #677d72; }
+.search input[type="search"], .password input { padding-right: 3rem; }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); outline-offset: 1px; }
 .alert, .feedback {
   margin-block-end: 1rem;
   padding: .8rem 1rem;

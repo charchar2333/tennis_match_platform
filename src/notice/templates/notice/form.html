@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}{{ title }}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'notice/notice.css' %}">{% endblock %}
+{% block content %}
+  <div class="form-page">
+    {% if announcement %}
+      <a class="back" href="{% url 'notice-detail' announcement.pk %}">{% include 'icon.html' with name="arrow" %}返回公告详情</a>
+    {% else %}
+      <a class="back" href="{% url 'notice-list' %}">{% include 'icon.html' with name="arrow" %}返回赛事公告</a>
+    {% endif %}
+    <section class="panel">
+      <div class="form-intro">
+        <h1>{{ title }}</h1>
+        {% if announcement %}
+          <p>仅更新标题与正文内容，不改变公告当前发布状态（当前：{{ announcement.get_status_display }}）。</p>
+        {% else %}
+          <p>公告以纯文本保存并转义展示，发布后全体已登录用户可见。</p>
+        {% endif %}
+      </div>
+      <form method="post" class="input-form input-form--stack">
+        {% csrf_token %}
+        {% if form.non_field_errors %}<div class="alert" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+        {% for field in form.visible_fields %}
+          <div class="field field-{{ field.name }}">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {{ field.errors }}
+          </div>
+        {% endfor %}
+        <div class="actions">
+          <a class="button secondary" href="{% if announcement %}{% url 'notice-detail' announcement.pk %}{% else %}{% url 'notice-list' %}{% endif %}">取消</a>
+          <button type="submit">{{ submit_label }}</button>
+        </div>
+      </form>
+    </section>
+  </div>
+{% endblock %}

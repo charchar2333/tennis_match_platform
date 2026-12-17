@@ -1,0 +1,108 @@
+.org-grid {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.org-group-form {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: .85rem;
+  padding: 1.15rem 1.55rem;
+  border-top: 1px solid var(--border);
+  background: #f9fbf9;
+}
+
+.org-group-form .field {
+  flex: 1 1 16rem;
+}
+
+.org-filter-form {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: .85rem;
+  padding: 1.15rem 1.55rem;
+  border-top: 1px solid var(--border);
+  background: #f9fbf9;
+}
+
+.org-filter-form .field {
+  flex: 1 1 12rem;
+}
+
+.org-table-wrap {
+  overflow-x: auto;
+}
+
+.org-table-wrap table {
+  min-width: 48rem;
+  table-layout: auto;
+}
+
+.org-table-wrap th:first-child {
+  width: auto;
+}
+
+.org-table-wrap td {
+  vertical-align: middle;
+}
+
+.org-row-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.org-row-actions form {
+  margin: 0;
+}
+
+.org-row-actions .button,
+.org-row-actions button {
+  min-height: 2.25rem;
+  padding: .35rem .8rem;
+  font-size: .86rem;
+}
+
+.org-role-form {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+}
+
+.org-role-form select {
+  width: auto;
+  min-width: 7.5rem;
+  min-height: 2.25rem;
+  padding: .3rem .65rem;
+  font-size: .88rem;
+}
+
+.org-role-form button {
+  min-height: 2.25rem;
+  padding: .35rem .75rem;
+  font-size: .86rem;
+  white-space: nowrap;
+}
+
+.button.danger,
+button.danger {
+  background: #fff3ee;
+  color: #98391f;
+  border-color: #e4b7a7;
+}
+
+.button.danger:hover,
+button.danger:hover {
+  background: #fde4da;
+  color: #7c2b15;
+}
+
+@media (max-width: 40rem) {
+  .org-group-form,
+  .org-filter-form {
+    padding: 1rem;
+  }
+}
