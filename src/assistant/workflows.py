@@ -464,6 +464,11 @@ def generate_schedule_draft(staff, tournament, params, ip=None):
                         summary = llm_summary
 
     with transaction.atomic():
+        AIWorkflowDraft.objects.filter(
+            tournament=tournament,
+            workflow_type=AIWorkflowDraft.WorkflowType.SCHEDULE_PLAN,
+            status=AIWorkflowDraft.Status.PENDING,
+        ).update(status=AIWorkflowDraft.Status.DISCARDED)
         draft = AIWorkflowDraft.objects.create(
             workflow_type=AIWorkflowDraft.WorkflowType.SCHEDULE_PLAN,
             status=AIWorkflowDraft.Status.PENDING,
@@ -696,6 +701,11 @@ def generate_reassignment_draft(staff, fixture, ip=None):
                 engine_mode = "live_llm"
 
     with transaction.atomic():
+        AIWorkflowDraft.objects.filter(
+            target_fixture=fixture,
+            workflow_type=AIWorkflowDraft.WorkflowType.LEAVE_REASSIGNMENT,
+            status=AIWorkflowDraft.Status.PENDING,
+        ).update(status=AIWorkflowDraft.Status.DISCARDED)
         draft = AIWorkflowDraft.objects.create(
             workflow_type=AIWorkflowDraft.WorkflowType.LEAVE_REASSIGNMENT,
             status=AIWorkflowDraft.Status.PENDING,
@@ -895,8 +905,12 @@ def _select_tools_for_question(user, question):
 
     wants_leave_draft = any(kw in q for kw in ("请假", "起草", "文案", "事由", "冲突"))
     wants_personal = any(
-        kw in q for kw in ("我的", "本人", "赛程", "报名记录", "执裁", "认领", "排赛", "调赛", "统计", "待处理")
-    )
+        kw in q
+        for kw in (
+            "我的", "本人", "赛程", "报名记录", "已报名", "执裁", "认领",
+            "排赛", "调赛", "统计", "待处理", "下一场",
+        )
+    ) or bool(re.search(r"我.{0,6}(报|参|赛|打|裁)", q))
     wants_tournaments = any(kw in q for kw in ("比赛", "赛事", "开放", "报名", "赛制", "参赛", "哪些"))
     wants_sports = bool(detected_sport) or any(
         kw in q for kw in ("规则", "计分", "装备", "球拍", "器材", "场地", "入门", "零基础", "社团", "介绍", "科普", "运动")

@@ -432,3 +432,66 @@ class AssistantWorkflowAndSecurityTests(TestCase):
         mgr_home = self.client.get(reverse("home"))
         self.assertContains(mgr_home, reverse("org-workspace"))
         self.assertContains(mgr_home, reverse("audit-log"))
+
+    def test_regenerating_draft_auto_discards_older_pending_drafts(self):
+        """重新生成智能排赛或请假调赛草案时，自动将同目标旧 pending 草案置为 discarded，防止过期草案回显。"""
+        self.client.force_login(self.staff)
+        sched_url = reverse("assistant-schedule-workflow", args=[self.event.pk])
+        start_time = timezone.now().replace(minute=0, second=0, microsecond=0) + timedelta(days=6)
+        params = {
+            "start_time": self._local_iso(start_time),
+            "interval_minutes": 60,
+            "courts_text": "一号场",
+            "pairing_mode": "single_round",
+        }
+        self.client.post(sched_url, params)
+        first_sched = AIWorkflowDraft.objects.get(
+            tournament=self.event, workflow_type=AIWorkflowDraft.WorkflowType.SCHEDULE_PLAN,
+        )
+        self.client.post(sched_url, {**params, "courts_text": "一号场, 二号场"})
+        first_sched.refresh_from_db()
+        self.assertEqual(first_sched.status, AIWorkflowDraft.Status.DISCARDED)
+        pending_sched = AIWorkflowDraft.objects.filter(
+            tournament=self.event,
+            workflow_type=AIWorkflowDraft.WorkflowType.SCHEDULE_PLAN,
+            status=AIWorkflowDraft.Status.PENDING,
+        )
+        self.assertEqual(pending_sched.count(), 1)
+        second_sched = pending_sched.first()
+        self.client.post(reverse("assistant-draft-discard", args=[second_sched.pk]))
+        page = self.client.get(sched_url)
+        self.assertIsNone(page.context["pending_draft"])
+
+        fixture = save_fixture(
+            self.staff,
+            self.event,
+            player_a=self.player_a,
+            player_b=self.player_b,
+            referee=self.ref_a,
+            court="中心场",
+            scheduled_at=start_time + timedelta(hours=3),
+        )
+        fixture.schedule_published = True
+        fixture.save(update_fields=["schedule_published"])
+        LeaveRequest.objects.create(
+            applicant=self.ref_a,
+            fixture=fixture,
+            reason="测试隐私事由",
+            status=LeaveStatus.APPROVED,
+        )
+        reassign_url = reverse("assistant-reassignment-workflow", args=[fixture.pk])
+        self.client.post(reassign_url)
+        first_reassign = AIWorkflowDraft.objects.get(
+            target_fixture=fixture, workflow_type=AIWorkflowDraft.WorkflowType.LEAVE_REASSIGNMENT,
+        )
+        self.client.post(reassign_url)
+        first_reassign.refresh_from_db()
+        self.assertEqual(first_reassign.status, AIWorkflowDraft.Status.DISCARDED)
+        self.assertEqual(
+            AIWorkflowDraft.objects.filter(
+                target_fixture=fixture,
+                workflow_type=AIWorkflowDraft.WorkflowType.LEAVE_REASSIGNMENT,
+                status=AIWorkflowDraft.Status.PENDING,
+            ).count(),
+            1,
+        )
