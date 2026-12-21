@@ -144,7 +144,7 @@ class Command(BaseCommand):
                 defaults={
                     "referee": users["ref_sun"],
                     "court": "体育馆 3 号羽球场",
-                    "scheduled_at": now + timedelta(days=1, hours=2),
+                    "scheduled_at": timezone.localtime(now).replace(hour=14) + timedelta(days=1),
                     "schedule_published": True,
                     "result_published": False,
                 },

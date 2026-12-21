@@ -31,9 +31,10 @@
             <a class="button secondary" href="{% url 'result-record' fixture.pk %}">{% if fixture.winner %}修改赛果{% else %}登记赛果{% endif %}</a>
             {% if fixture.winner %}
               <form method="post" action="{% url 'publish-result' fixture.pk %}"
-                    data-confirm="第 {{ fixture.pk }} 场，{{ fixture.winner }} 胜 {{ fixture.loser }}。发布后立即计入积分，不能再修改赛果或调整场次。">
+                    data-confirm="第 {{ fixture.pk }} 场，{{ fixture.winner }} 胜 {{ fixture.loser }}{% if fixture.score_summary %}，比分 {{ fixture.score_summary }}{% endif %}。发布后立即计入积分，不能再修改赛果或调整场次。">
                 {% csrf_token %}
                 <input type="hidden" name="return_to" value="event">
+                <input type="hidden" name="result_revision" value="{{ fixture.revision }}">
                 <input type="hidden" name="winner_id" value="{{ fixture.winner_id }}">
                 <button>发布赛果</button>
               </form>

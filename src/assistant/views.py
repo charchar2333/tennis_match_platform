@@ -19,10 +19,10 @@ from assistant.workflows import (
     discard_workflow_draft,
     generate_reassignment_draft,
     generate_schedule_draft,
+    reassignment_revision,
 )
 from audit.services import client_ip
 from matches.models import STAFF_ROLES, Fixture, Tournament
-from matches.views import _fixture_revision
 from org.models import Role
 from org.permissions import require_role
 
@@ -31,6 +31,7 @@ ROLE_QUICK_PROMPTS = {
         "匹克球零基础怎么入门？需要准备什么装备？",
         "目前有哪些开放报名的校园赛事？",
         "查看我的报名记录和近期赛程安排",
+        "我的请假批了吗？",
         "帮我起草一段周六下午专业课考试冲突的请假说明",
     ],
     Role.REFEREE: [
@@ -55,9 +56,10 @@ ROLE_QUICK_PROMPTS = {
 
 TOOL_LABELS = {
     "sports_guide": "运动百科检索（只读）",
-    "visible_tournaments": "可见赛事查询 catalog(user)",
-    "my_schedule": "个人赛程/执裁/统计查询 visible_to(user)",
-    "leave_draft": "本人场次请假文案起草（只读不写库）",
+    "visible_tournaments": "赛事查询",
+    "my_schedule": "赛程与执裁安排",
+    "leave_status": "本人请假进度",
+    "leave_draft": "本人请假草稿",
 }
 
 
@@ -92,13 +94,6 @@ def assistant_workspace(request):
         AIAssistantLog.objects.filter(user=request.user, endpoint="chat")
         .order_by("-created_at", "-pk")[:12]
     )
-    for item in history:
-        item.tool_badges = [
-            TOOL_LABELS.get(code, code)
-            for code in item.tools_used.split(",")
-            if code
-        ]
-
     if result is not None:
         result["tool_badges"] = [TOOL_LABELS.get(code, code) for code in result["tools_used"]]
 
@@ -218,9 +213,9 @@ def reassignment_workflow(request, fixture_pk):
         .order_by("-created_at", "-pk")[:6]
     )
     pending_draft = next((d for d in drafts if d.status == AIWorkflowDraft.Status.PENDING), None)
-    if pending_draft is None and request.method == "GET" and not fixture.result_published:
-        # Auto-display existing drafts or let staff click generate button; never auto-write on GET (safe method).
-        pass
+    if pending_draft and pending_draft.source_revision != reassignment_revision(fixture):
+        pending_draft = None
+        error = error or "比赛或请假情况已更新，旧建议已失效。请核对当前安排。"
 
     return render(
         request,
@@ -228,7 +223,7 @@ def reassignment_workflow(request, fixture_pk):
         {
             "fixture": fixture,
             "tournament": fixture.tournament,
-            "revision": _fixture_revision(fixture),
+            "revision": pending_draft.source_revision if pending_draft else "",
             "pending_draft": pending_draft,
             "drafts": drafts,
             "error": error,
@@ -266,7 +261,7 @@ def draft_apply(request, pk):
     if draft.workflow_type == AIWorkflowDraft.WorkflowType.SCHEDULE_PLAN:
         messages.success(
             request,
-            f"已确认落库 {outcome['count']} 场赛程草稿，请前往排赛管理核对并发布。",
+            f"已保存 {outcome['count']} 场赛程草稿，请前往排赛管理核对并发布。",
         )
         return redirect("tournament-detail", pk=draft.tournament_id)
     messages.success(request, f"已采纳调赛方案，第 #{outcome['fixture_id']} 场调整已生效。")

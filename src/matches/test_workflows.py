@@ -110,9 +110,9 @@ class MatchWorkflowTests(TestCase):
         self.assertNotContains(self.event_page(), "报名已确认")
 
     def test_referee_filter_counts_only_published_vacancies(self):
-        self.fixture(schedule_published=False)
-        self.fixture(referee=self.reserve)
-        self.fixture(result_published=True, winner=self.player_a)
+        self.fixture(schedule_published=False, scheduled_at=self.event.signup_end + timedelta(hours=1))
+        self.fixture(referee=self.reserve, scheduled_at=self.event.signup_end + timedelta(hours=2))
+        self.fixture(result_published=True, winner=self.player_a, scheduled_at=self.event.signup_end - timedelta(hours=2))
         self.client.force_login(self.referee)
         url = reverse("tournament-list")
         self.assertNotContains(self.client.get(url, {"status": "vacant"}), self.event.name)
@@ -242,7 +242,7 @@ class MatchWorkflowTests(TestCase):
 
     def test_claim_and_my_assignments(self):
         fixture = self.fixture()
-        self.fixture(court="排除的场地", referee=self.reserve)
+        self.fixture(court="排除的场地", referee=self.reserve, scheduled_at=self.event.signup_end + timedelta(hours=1))
         self.client.force_login(self.referee)
         self.assertEqual(self.post("fixture-claim", fixture).status_code, 200)
         page = self.client.get(reverse("my-fixtures"))
@@ -288,7 +288,7 @@ class MatchWorkflowTests(TestCase):
     def test_publish_result_once_and_audit_transition(self):
         self.client.force_login(self.manager)
         fixture = self.fixture(winner=self.player_a)
-        self.assertEqual(self.post("publish-result", fixture, REMOTE_ADDR="192.0.2.12").status_code, 200)
+        self.assertEqual(self.post("publish-result", fixture, {"result_revision": fixture.revision}, REMOTE_ADDR="192.0.2.12").status_code, 200)
         self.assertEqual(self.post("publish-result", fixture).status_code, 400)
         log = AuditLog.objects.get(action="result_publish")
         self.assertEqual(

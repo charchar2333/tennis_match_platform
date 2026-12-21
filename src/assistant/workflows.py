@@ -104,17 +104,21 @@ def _format_local_display(dt, tz):
 
 def _has_time_conflict(busy_times, candidate_time, window_minutes):
     delta = timedelta(minutes=window_minutes)
-    return any(abs(candidate_time - existing) < delta for existing in busy_times)
+    for entry in busy_times:
+        existing, spacing = entry if isinstance(entry, tuple) else (entry, 0)
+        if abs(candidate_time - existing) < max(delta, timedelta(minutes=spacing)):
+            return True
+    return False
 
 
 def _collect_platform_conflicts(exclude_fixture_id=None):
     busy_users = defaultdict(list)
     busy_courts = set()
-    qs = Fixture.objects.filter(result_published=False, scheduled_at__isnull=False)
+    qs = Fixture.objects.filter(scheduled_at__isnull=False)
     if exclude_fixture_id is not None:
         qs = qs.exclude(pk=exclude_fixture_id)
-    for row in qs.values("player_a_id", "player_b_id", "referee_id", "court", "scheduled_at"):
-        when = row["scheduled_at"]
+    for row in qs.values("player_a_id", "player_b_id", "referee_id", "court", "scheduled_at", "interval_minutes"):
+        when = (row["scheduled_at"], row["interval_minutes"])
         busy_users[row["player_a_id"]].append(when)
         busy_users[row["player_b_id"]].append(when)
         if row["referee_id"]:
@@ -125,11 +129,16 @@ def _collect_platform_conflicts(exclude_fixture_id=None):
     # TM-03 & TM-15: Only read applicant_id and fixture scheduled_at, NEVER LeaveRequest.reason.
     leave_qs = LeaveRequest.objects.filter(
         status=LeaveStatus.APPROVED,
-        fixture__scheduled_at__isnull=False,
-    ).values_list("applicant_id", "fixture__scheduled_at")
+        original_start__isnull=False,
+    ).values_list("applicant_id", "original_start")
     for applicant_id, when in leave_qs:
         busy_users[applicant_id].append(when)
     return busy_users, busy_courts
+
+
+def _court_busy(slots, court, when, minutes):
+    return any(name.casefold() == court.casefold() and _has_time_conflict([start], when, minutes)
+               for name, start in slots)
 
 
 def validate_schedule_proposals(
@@ -161,7 +170,7 @@ def validate_schedule_proposals(
         try:
             player_a_id = int(item.get("player_a_id"))
             player_b_id = int(item.get("player_b_id"))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             continue
         if player_a_id == player_b_id:
             continue
@@ -176,7 +185,7 @@ def validate_schedule_proposals(
         if raw_ref not in (None, "", 0, "0"):
             try:
                 candidate_ref = int(raw_ref)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 continue
             if candidate_ref not in referee_map:
                 continue
@@ -186,11 +195,14 @@ def validate_schedule_proposals(
         if not court or len(court) > 40 or court not in allowed_court_set:
             continue
 
-        scheduled_at = _parse_iso_datetime(item.get("scheduled_at"), tz)
+        try:
+            scheduled_at = _parse_iso_datetime(item.get("scheduled_at"), tz)
+        except (ValueError, OverflowError):
+            continue
         if scheduled_at is None:
             continue
 
-        if (court, scheduled_at) in local_busy_courts:
+        if _court_busy(local_busy_courts, court, scheduled_at, interval_minutes):
             continue
         if _has_time_conflict(local_busy_users[player_a_id], scheduled_at, interval_minutes):
             continue
@@ -281,7 +293,7 @@ def _solve_deterministic_schedule(
                 continue
             if _has_time_conflict(local_busy_users[b_id], slot_time, interval_minutes):
                 continue
-            free_court = next((c for c in courts if (c, slot_time) not in local_busy_courts), None)
+            free_court = next((c for c in courts if not _court_busy(local_busy_courts, c, slot_time, interval_minutes)), None)
             if free_court is None:
                 continue
             if assign_referees and referee_ids:
@@ -336,6 +348,8 @@ def generate_schedule_draft(staff, tournament, params, ip=None):
 
     tz = timezone.get_current_timezone()
     start_time = _parse_iso_datetime(params.get("start_time"), tz)
+    if start_time:
+        start_time = start_time.replace(microsecond=0)
     if start_time is None:
         raise WorkflowError("请填写有效的首个场次开始时间")
     try:
@@ -398,9 +412,9 @@ def generate_schedule_draft(staff, tournament, params, ip=None):
     engine_mode = "local_engine"
     mode_label = "单循环" if pairing_mode == "round_robin" else "首轮两两配对"
     summary = (
-        f"已针对「{tournament.name}」（{tournament.sport_label}）{len(player_ids)} 名已报名选手完成硬约束求解，"
+        f"「{tournament.name}」共有 {len(player_ids)} 名选手报名，"
         f"按「{mode_label}」模式生成 {len(proposals)} 场无时段/场地/人员冲突的赛程草案（间隔 {interval_minutes} 分钟）。"
-        f"当前草案尚未写入赛程表，请勾选核对后点击确认落库。"
+        f"请核对对阵和时间，勾选需要保存的场次。"
     )
 
     if is_live_llm_configured():
@@ -408,6 +422,7 @@ def generate_schedule_draft(staff, tournament, params, ip=None):
             "tournament": tournament.name,
             "sport": tournament.sport_label,
             "pairing_mode": pairing_mode,
+            "assign_referees": assign_referees,
             "interval_minutes": interval_minutes,
             "courts": courts,
             "players": [{"id": pid, "username": registered_map[pid]} for pid in player_ids],
@@ -432,6 +447,7 @@ def generate_schedule_draft(staff, tournament, params, ip=None):
                 "role": "system",
                 "content": (
                     "你是校园体育赛事排赛优化助手。只能使用提供的 players、referees、courts 和合法时间，"
+                    "assign_referees 为 false 表示不预分配裁判，不能推断无人可用。"
                     "严格输出 JSON：{\"summary\": \"...\", \"matches\": [{\"player_a_id\": 1, \"player_b_id\": 2, "
                     "\"referee_id\": null, \"court\": \"一号场\", \"scheduled_at\": \"YYYY-MM-DDTHH:MM:SS\", \"reason\": \"...\"}]}"
                 ),
@@ -456,11 +472,24 @@ def generate_schedule_draft(staff, tournament, params, ip=None):
                     busy_courts=busy_courts,
                     tz=tz,
                 )
-                if validated:
+                expected_pairs = {frozenset((p["player_a_id"], p["player_b_id"])) for p in deterministic}
+                actual_pairs = {frozenset((p["player_a_id"], p["player_b_id"])) for p in validated}
+                # Never accept a truncated draw or a slot outside the requested grid.
+                if validated and expected_pairs == actual_pairs and all(
+                    start_time <= (at := _parse_iso_datetime(p["scheduled_at"], tz))
+                    < start_time + timedelta(minutes=48 * interval_minutes)
+                    and (at - start_time) % timedelta(minutes=interval_minutes) == timedelta(0)
+                    and (assign_referees or p["referee_id"] is None)
+                    for p in validated
+                ):
                     proposals = validated
                     engine_mode = "live_llm"
                     llm_summary = sanitize_output(str(parsed.get("summary") or ""), max_length=400)
-                    if llm_summary:
+                    if not assign_referees:
+                        summary += " 本次未预分配裁判，发布后可认领。"
+                        for proposal in proposals:
+                            proposal["reason"] = "人员和场地已核对，发布后由裁判认领。"
+                    elif llm_summary:
                         summary = llm_summary
 
     with transaction.atomic():
@@ -475,6 +504,7 @@ def generate_schedule_draft(staff, tournament, params, ip=None):
             tournament=tournament,
             created_by=staff,
             engine_mode=engine_mode,
+            interval_minutes=interval_minutes,
             summary=summary,
             proposals_json=proposals,
         )
@@ -495,6 +525,20 @@ def generate_schedule_draft(staff, tournament, params, ip=None):
     return draft
 
 
+def _active_applicants(fixture):
+    return set(LeaveRequest.objects.filter(
+        fixture=fixture, status=LeaveStatus.APPROVED, original_start=fixture.scheduled_at,
+        applicant_id__in=[fixture.player_a_id, fixture.player_b_id, fixture.referee_id],
+    ).values_list("applicant_id", flat=True))
+
+
+def reassignment_revision(fixture, applicants=None):
+    from hashlib import sha256
+    if applicants is None:
+        applicants = _active_applicants(fixture)
+    return sha256(f"{fixture.revision}:{sorted(applicants)}".encode()).hexdigest()
+
+
 def generate_reassignment_draft(staff, fixture, ip=None):
     """Workflow 1B：请假获批后 AI 替补调赛草案（严格隐私最小化，绝不读取 LeaveRequest.reason）。"""
     require_role(staff, *STAFF_ROLES)
@@ -504,11 +548,7 @@ def generate_reassignment_draft(staff, fixture, ip=None):
         raise WorkflowError("已发布赛果的场次不能调赛")
     _enforce_rate_limit(staff, "leave_reassignment", ip)
 
-    # TM-03 & TM-15: Strictly fetch ONLY applicant_id, applicant__role, applicant__username — NEVER reason!
-    approved_leaves = list(
-        LeaveRequest.objects.filter(fixture=fixture, status=LeaveStatus.APPROVED)
-        .values("applicant_id", "applicant__role", "applicant__username")
-    )
+    approved_leaves = _active_applicants(fixture)
     if not approved_leaves:
         raise WorkflowError("本场暂无已批准的请假单，无需生成请假替补调赛草案")
 
@@ -516,11 +556,8 @@ def generate_reassignment_draft(staff, fixture, ip=None):
     base_time = fixture.scheduled_at or (timezone.now().replace(minute=0, second=0, microsecond=0) + timedelta(hours=2))
     court = fixture.court or "一号场"
     busy_users, busy_courts = _collect_platform_conflicts(exclude_fixture_id=fixture.pk)
-    leave_applicant_ids = {item["applicant_id"] for item in approved_leaves}
-
-    ref_on_leave = fixture.referee_id in leave_applicant_ids or any(
-        item["applicant__role"] == Role.REFEREE for item in approved_leaves
-    )
+    leave_applicant_ids = approved_leaves
+    ref_on_leave = fixture.referee_id in leave_applicant_ids
     player_a_on_leave = fixture.player_a_id in leave_applicant_ids
     player_b_on_leave = fixture.player_b_id in leave_applicant_ids
 
@@ -535,7 +572,7 @@ def generate_reassignment_draft(staff, fixture, ip=None):
 
     proposals = []
 
-    if ref_on_leave:
+    if ref_on_leave and not (player_a_on_leave or player_b_on_leave):
         for alt_ref in free_refs[:2]:
             proposals.append(
                 {
@@ -562,30 +599,31 @@ def generate_reassignment_draft(staff, fixture, ip=None):
             busy_courts,
             step_hours=2,
         )
-        shift_ref = next(
-            (
-                r for r in referees
-                if r.pk not in leave_applicant_ids and not _has_time_conflict(busy_users[r.pk], shifted, 120)
-            ),
-            None,
-        )
-        proposals.append(
-            {
-                "title": f"方案 {len(proposals) + 1}：顺延至 {_format_local_display(shifted, tz)}"
-                + (f" 并指派 {shift_ref.username}" if shift_ref else " 并置主裁为空缺待认领"),
-                "strategy": "reschedule_referee",
-                "player_a_id": fixture.player_a_id,
-                "player_a_name": fixture.player_a.username,
-                "player_b_id": fixture.player_b_id,
-                "player_b_name": fixture.player_b.username,
-                "referee_id": shift_ref.pk if shift_ref else None,
-                "referee_name": shift_ref.username if shift_ref else "空缺（发布后可认领）",
-                "court": court,
-                "scheduled_at": _format_local_iso(shifted, tz),
-                "scheduled_display": _format_local_display(shifted, tz),
-                "reason": "顺延比赛时段避开原执裁请假窗口，并确保参赛双方及场地无冲突。",
-            }
-        )
+        if shifted is not None:
+            shift_ref = next(
+                (
+                    r for r in referees
+                    if r.pk not in leave_applicant_ids and not _has_time_conflict(busy_users[r.pk], shifted, 120)
+                ),
+                None,
+            )
+            proposals.append(
+                {
+                    "title": f"方案 {len(proposals) + 1}：顺延至 {_format_local_display(shifted, tz)}"
+                    + (f" 并指派 {shift_ref.username}" if shift_ref else " 并置主裁为空缺待认领"),
+                    "strategy": "reschedule_referee",
+                    "player_a_id": fixture.player_a_id,
+                    "player_a_name": fixture.player_a.username,
+                    "player_b_id": fixture.player_b_id,
+                    "player_b_name": fixture.player_b.username,
+                    "referee_id": shift_ref.pk if shift_ref else None,
+                    "referee_name": shift_ref.username if shift_ref else "空缺（发布后可认领）",
+                    "court": court,
+                    "scheduled_at": _format_local_iso(shifted, tz),
+                    "scheduled_display": _format_local_display(shifted, tz),
+                    "reason": "顺延比赛时段避开原执裁请假窗口，并确保参赛双方及场地无冲突。",
+                }
+            )
 
     if player_a_on_leave or player_b_on_leave:
         registrations = list(
@@ -603,15 +641,22 @@ def generate_reassignment_draft(staff, fixture, ip=None):
             for reg in registrations
             if not _has_time_conflict(busy_users[reg.player_id], base_time, 120)
         ]
+        # A single substitution cannot cover two absent players.
+        if player_a_on_leave and player_b_on_leave:
+            free_subs = []
         for sub in free_subs[:2]:
             new_a = sub if player_a_on_leave else fixture.player_a
             new_b = sub if (player_b_on_leave and not player_a_on_leave) else fixture.player_b
             if new_a.pk == new_b.pk:
                 continue
-            keep_ref_id = None if ref_on_leave else fixture.referee_id
+            keep_ref_id = fixture.referee_id
+            if ref_on_leave:
+                keep_ref_id = free_refs[0].pk if free_refs else None
             proposals.append(
                 {
-                    "title": f"方案 {len(proposals) + 1}：由已报名选手 {sub.username} 替补出战",
+                    "title": f"方案 {len(proposals) + 1}：由已报名选手 {sub.username} 替补出战"
+                    + (f"，主裁改为 {referee_map[keep_ref_id]}" if ref_on_leave and keep_ref_id
+                       else "，主裁待认领" if ref_on_leave else ""),
                     "strategy": "swap_player",
                     "player_a_id": new_a.pk,
                     "player_a_name": new_a.username,
@@ -633,27 +678,33 @@ def generate_reassignment_draft(staff, fixture, ip=None):
             busy_courts,
             step_hours=2,
         )
-        keep_ref_id = None
-        if fixture.referee_id and not ref_on_leave and not _has_time_conflict(busy_users[fixture.referee_id], shifted, 120):
-            keep_ref_id = fixture.referee_id
-        proposals.append(
-            {
-                "title": f"方案 {len(proposals) + 1}：保留原对阵双方，顺延至 {_format_local_display(shifted, tz)}",
-                "strategy": "reschedule_match",
-                "player_a_id": fixture.player_a_id,
-                "player_a_name": fixture.player_a.username,
-                "player_b_id": fixture.player_b_id,
-                "player_b_name": fixture.player_b.username,
-                "referee_id": keep_ref_id,
-                "referee_name": referee_map.get(keep_ref_id, "空缺（发布后可认领）") if keep_ref_id else "空缺（发布后可认领）",
-                "court": court,
-                "scheduled_at": _format_local_iso(shifted, tz),
-                "scheduled_display": _format_local_display(shifted, tz),
-                "reason": "保留原选手对阵公平性，将比赛顺延至下一个无冲突空闲时段。",
-            }
-        )
+        if shifted is not None:
+            keep_ref_id = next((r.pk for r in referees if r.pk not in leave_applicant_ids
+                                and not _has_time_conflict(busy_users[r.pk], shifted, 120)), None) if ref_on_leave else None
+            if fixture.referee_id and not ref_on_leave and not _has_time_conflict(busy_users[fixture.referee_id], shifted, 120):
+                keep_ref_id = fixture.referee_id
+            proposals.append(
+                {
+                    "title": f"方案 {len(proposals) + 1}：保留原对阵双方，顺延至 {_format_local_display(shifted, tz)}",
+                    "strategy": "reschedule_match",
+                    "player_a_id": fixture.player_a_id,
+                    "player_a_name": fixture.player_a.username,
+                    "player_b_id": fixture.player_b_id,
+                    "player_b_name": fixture.player_b.username,
+                    "referee_id": keep_ref_id,
+                    "referee_name": referee_map.get(keep_ref_id, "空缺（发布后可认领）") if keep_ref_id else "空缺（发布后可认领）",
+                    "court": court,
+                    "scheduled_at": _format_local_iso(shifted, tz),
+                    "scheduled_display": _format_local_display(shifted, tz),
+                    "reason": "保留原选手对阵公平性，将比赛顺延至下一个无冲突空闲时段。",
+                }
+            )
 
-    proposals = proposals[:3]
+    proposals = [
+        p for p in proposals
+        if _parse_iso_datetime(p["scheduled_at"], tz) != base_time
+        or not leave_applicant_ids.intersection((p["player_a_id"], p["player_b_id"], p["referee_id"]))
+    ][:3]
     if not proposals:
         raise WorkflowError("暂未找到满足冲突约束的自动调赛方案，请使用手动「调整场次」")
 
@@ -663,8 +714,8 @@ def generate_reassignment_draft(staff, fixture, ip=None):
     if player_a_on_leave or player_b_on_leave:
         affected_roles.append("参赛选手")
     summary = (
-        f"检测到第 #{fixture.pk} 场存在已批准的{'/'.join(affected_roles)}请假状态（遵循隐私最小化，不读取请假私人事由）。"
-        f"已结合全平台赛程占用与空闲裁判/报名名单生成 {len(proposals)} 套无冲突调赛方案，请核对后择一采纳。"
+        f"第 {fixture.pk} 场的{'、'.join(affected_roles)}已获准请假。"
+        f"有 {len(proposals)} 种调整方案，请核实到场情况后选择。"
     )
     engine_mode = "local_engine"
 
@@ -677,6 +728,7 @@ def generate_reassignment_draft(staff, fixture, ip=None):
                 {
                     "title": p["title"],
                     "strategy": p["strategy"],
+                    "referee": p["referee_name"],
                     "scheduled_at": p["scheduled_at"],
                     "court": p["court"],
                 }
@@ -711,6 +763,7 @@ def generate_reassignment_draft(staff, fixture, ip=None):
             status=AIWorkflowDraft.Status.PENDING,
             tournament=fixture.tournament,
             target_fixture=fixture,
+            source_revision=reassignment_revision(fixture, approved_leaves),
             created_by=staff,
             engine_mode=engine_mode,
             summary=summary,
@@ -736,12 +789,12 @@ def generate_reassignment_draft(staff, fixture, ip=None):
 def _find_next_free_slot(base_time, court, participant_ids, busy_users, busy_courts, *, step_hours=2):
     for step in range(1, 25):
         candidate = base_time + timedelta(hours=step_hours * step)
-        if (court, candidate) in busy_courts:
+        if _court_busy(busy_courts, court, candidate, 90):
             continue
         if any(_has_time_conflict(busy_users[uid], candidate, 90) for uid in participant_ids):
             continue
         return candidate
-    return base_time + timedelta(days=1)
+    return None
 
 
 def apply_workflow_draft(staff, draft, selected_indices, payload, ip=None):
@@ -794,7 +847,7 @@ def apply_workflow_draft(staff, draft, selected_indices, payload, ip=None):
                     else None
                 )
                 scheduled_at = _parse_iso_datetime(item.get("scheduled_at"), tz)
-                if not player_a or not player_b or scheduled_at is None:
+                if not player_a or not player_b or scheduled_at is None or (item.get("referee_id") and not referee):
                     raise WorkflowError("草案包含无效的选手或时间字段，已中止落库")
                 try:
                     fixture = match_services.save_fixture(
@@ -805,6 +858,8 @@ def apply_workflow_draft(staff, draft, selected_indices, payload, ip=None):
                         referee=referee,
                         court=str(item.get("court") or ""),
                         scheduled_at=scheduled_at,
+                        interval_minutes=draft.interval_minutes,
+                        unique_pair=True,
                         ip=ip,
                     )
                 except match_services.MatchError as exc:
@@ -830,12 +885,9 @@ def apply_workflow_draft(staff, draft, selected_indices, payload, ip=None):
             ).first()
             if target_fixture is None:
                 raise WorkflowError("目标场次不存在")
-            expected_rev = (payload.get("revision") or "").strip()
-            if expected_rev:
-                from matches.views import _fixture_revision
-
-                if _fixture_revision(target_fixture) != expected_rev:
-                    raise WorkflowError("目标场次已被他人更新，请刷新后重新生成调赛建议")
+            if (draft.source_revision != reassignment_revision(target_fixture)
+                    or payload.get("revision", draft.source_revision) != draft.source_revision):
+                raise WorkflowError("比赛或请假情况已更新，请重新生成调赛建议")
             item = proposals[clean_indices[0]]
             player_a = User.objects.filter(pk=item.get("player_a_id")).first()
             player_b = User.objects.filter(pk=item.get("player_b_id")).first()
@@ -845,7 +897,7 @@ def apply_workflow_draft(staff, draft, selected_indices, payload, ip=None):
                 else None
             )
             scheduled_at = _parse_iso_datetime(item.get("scheduled_at"), tz)
-            if not player_a or not player_b or scheduled_at is None:
+            if not player_a or not player_b or scheduled_at is None or (item.get("referee_id") and not referee):
                 raise WorkflowError("调赛方案包含无效的选手或时间字段")
             try:
                 updated_fixture = match_services.save_fixture(
@@ -857,6 +909,7 @@ def apply_workflow_draft(staff, draft, selected_indices, payload, ip=None):
                     court=str(item.get("court") or ""),
                     scheduled_at=scheduled_at,
                     fixture=target_fixture,
+                    interval_minutes=90,
                     ip=ip,
                 )
             except match_services.MatchError as exc:
@@ -903,7 +956,14 @@ def _select_tools_for_question(user, question):
     tools_used = []
     detected_sport = detect_sport_slug(q)
 
-    wants_leave_draft = any(kw in q for kw in ("请假", "起草", "文案", "事由", "冲突"))
+    personal_leave = any(kw in q for kw in ("请假", "请个假", "请了假", "事由", "病假", "事假", "leave request", "请假单"))
+    if user.role not in STAFF_ROLES and (personal_leave or "起草" in q or "文案" in q):
+        if any(kw in q for kw in ("批", "通过", "驳回", "结果", "状态", "进度", "查询", "记录", "提交了吗")):
+            leaves = LeaveRequest.objects.filter(applicant=user).order_by("-pk")[:5]
+            return ["leave_status"], {"leave_status": [
+                f"第{item.fixture_id}场 · {item.get_status_display()}" for item in leaves
+            ]}
+        return ["leave_draft"], {"leave_draft": tool_leave_reason_template(user, question)}
     wants_personal = any(
         kw in q
         for kw in (
@@ -916,14 +976,14 @@ def _select_tools_for_question(user, question):
         kw in q for kw in ("规则", "计分", "装备", "球拍", "器材", "场地", "入门", "零基础", "社团", "介绍", "科普", "运动")
     )
 
-    if wants_leave_draft:
-        tool_outputs["leave_draft"] = tool_leave_reason_template(user, question)
-        tools_used.append("leave_draft")
     if wants_personal:
         tool_outputs["my_schedule"] = tool_personal_schedule(user)
         tools_used.append("my_schedule")
     if wants_tournaments:
-        tool_outputs["visible_tournaments"] = tool_visible_tournaments(user, sport_slug=detected_sport)
+        tool_outputs["visible_tournaments"] = tool_visible_tournaments(
+            user, sport_slug=detected_sport,
+            open_only=any(word in q for word in ("开放报名", "可以报名", "能报名", "正在报名")),
+        )
         tools_used.append("visible_tournaments")
     if wants_sports or not tools_used:
         tool_outputs["sports_guide"] = tool_sports_encyclopedia(question)
@@ -964,9 +1024,11 @@ def _synthesize_local_answer(user, tool_outputs):
         events = tool_outputs["visible_tournaments"].get("items", [])
         if events:
             lines = []
-            for ev in events[:6]:
+            for ev in events:
                 extra = f" | 赛制：{ev['format_note']}" if ev["format_note"] else ""
                 club = f" | 承办：{ev['host_club']}" if ev["host_club"] else ""
+                if ev["registered"]:
+                    extra += " | 已报名"
                 lines.append(
                     f"· [{ev['sport_label']}] {ev['name']}（{ev['phase_label']}，报名：{ev['signup_start']} ~ {ev['signup_end']}{club}{extra}）"
                 )
@@ -982,7 +1044,7 @@ def _synthesize_local_answer(user, tool_outputs):
             fixtures = sched.get("fixtures", [])
             reg_lines = [f"· {r['tournament_name']}（{r['sport_label']}）" for r in regs] or ["· 暂无报名记录"]
             fix_lines = [
-                f"· #{f['id']} {f['tournament_name']}：对阵 {f['opponent']} | {f['scheduled_at']} @ {f['court']}（主裁：{f['referee']}）"
+                f"· #{f['id']} {f['tournament_name']}：对阵 {f['opponent']} | {f['scheduled_at']} @ {f['court']}（主裁：{f['referee']}，{f['status']}）"
                 for f in fixtures
             ] or ["· 暂无已发布的个人赛程"]
             sections.append("【我的报名与个人赛程】\n报名记录：\n" + "\n".join(reg_lines) + "\n赛程安排：\n" + "\n".join(fix_lines))
@@ -990,7 +1052,7 @@ def _synthesize_local_answer(user, tool_outputs):
             assigned = sched.get("assigned", [])
             vacant = sched.get("vacant", [])
             a_lines = [
-                f"· #{f['id']} {f['tournament_name']}：{f['matchup']} | {f['scheduled_at']} @ {f['court']}"
+                f"· #{f['id']} {f['tournament_name']}：{f['matchup']} | {f['scheduled_at']} @ {f['court']}（{f['status']}）"
                 for f in assigned
             ] or ["· 暂无已分配的执裁场次"]
             v_lines = [
@@ -1010,6 +1072,9 @@ def _synthesize_local_answer(user, tool_outputs):
                 f"· 获批请假待调赛场次：\n" + "\n".join(f_lines)
             )
 
+    if "leave_status" in tool_outputs:
+        lines = tool_outputs["leave_status"] or ["暂无请假申请"]
+        sections.append("【我的请假进度】\n" + "\n".join(lines))
     if "leave_draft" in tool_outputs:
         draft_info = tool_outputs["leave_draft"]
         if draft_info.get("eligible"):
@@ -1031,12 +1096,13 @@ def ask_campus_assistant(user, question, ip=None):
     cleaned = validate_question(question)
     _enforce_rate_limit(user, "chat", ip)
 
+    private = bool(re.search(r"请.{0,3}假|病假|事假|请休|起草|事由|文案|体检|看病|就医|诊断|病历|leave|sick|medical", cleaned, re.I))
     blocked, rule_name = detect_prompt_injection(cleaned)
     if blocked:
         AIAssistantLog.objects.create(
             user=user,
             endpoint="chat",
-            prompt_preview=cleaned[:200],
+            prompt_preview="已拦截的请求",
             response_text="",
             tools_used="",
             engine_mode="guardrail",
@@ -1054,11 +1120,14 @@ def ask_campus_assistant(user, question, ip=None):
     answer = _synthesize_local_answer(user, tool_outputs)
     engine_mode = "local_engine"
 
-    if is_live_llm_configured():
+    private = private or "leave_draft" in tools_used or "leave_status" in tools_used
+    if not private and is_live_llm_configured():
         messages = [
             {
                 "role": "system",
                 "content": (
+                    "请用简短的中文纯文本，不要输出字段名或 Markdown。平台没有提供选手名额或剩余容量，禁止推断是否已满。"
+                    "待调整场次请标明状态。"
                     "你是校园体育赛事平台的只读安全助手。只能依据下方受控工具返回的数据如实作答，"
                     "严禁编造未提供的赛事/人员信息，严禁输出 HTML 或脚本标签，严禁执行越权操作。"
                 ),
@@ -1079,7 +1148,7 @@ def ask_campus_assistant(user, question, ip=None):
             llm_reply = call_chat_completion(messages, temperature=0.25, max_tokens=700)
         except LLMGatewayError:
             llm_reply = None
-        if llm_reply:
+        if llm_reply and not re.search(r"剩余名额|名额.{0,6}(?:满|剩|零|0)|已满|满员|报满|剩余.{0,6}(?:人|名)", llm_reply):
             answer = llm_reply
             engine_mode = "live_llm"
 
@@ -1087,8 +1156,8 @@ def ask_campus_assistant(user, question, ip=None):
     log = AIAssistantLog.objects.create(
         user=user,
         endpoint="chat",
-        prompt_preview=cleaned[:200],
-        response_text=safe_answer,
+        prompt_preview="请假相关咨询" if private else cleaned[:200],
+        response_text="仅本次显示，未保存内容。" if private else safe_answer,
         tools_used=",".join(tools_used),
         engine_mode=engine_mode,
         blocked_reason="",

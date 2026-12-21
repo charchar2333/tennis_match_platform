@@ -8,35 +8,35 @@
 
   <section class="hero hero--detail">
     <div class="ai-status-bar">
-      <span class="ai-pill ai-pill--hero">{% include 'icon.html' with name="sparkles" %}Workflow 1A · Human-in-the-Loop 智能排赛</span>
+      <span class="ai-pill ai-pill--hero">{% include 'icon.html' with name="sparkles" %}工作人员确认后保存</span>
       <span class="ai-pill ai-pill--hero">{{ tournament.sport_label }}</span>
       <span class="ai-pill ai-pill--hero">已报名选手：{{ registration_count }} 人</span>
-      <span class="ai-pill ai-pill--hero">引擎：{% if live_llm_ready %}live_llm + local 兜底{% else %}local_engine{% endif %}</span>
+      <span class="ai-pill ai-pill--hero">{% if live_llm_ready %}在线助手可用{% else %}本地助手{% endif %}</span>
     </div>
     <h1>AI 智能排赛：{{ tournament.name }}</h1>
-    <p>AI 仅负责时段/场地/人员硬约束求解并生成排赛草案，对赛程表零写权限；所有场次必须经工作人员人工勾选并确认提交后才落库。</p>
+    <p>先查看建议，再勾选要保存的场次。保存后仍需在赛事详情页发布，选手才能看到。</p>
   </section>
 
   <section class="workflow-steps" aria-label="四阶段智能排赛流程">
     <div class="panel workflow-step">
       <span class="workflow-step__num">Step 01</span>
-      <strong>采集报名与占用</strong>
+      <strong>核对报名名单</strong>
       <p>读取本赛事有效报名名单与全平台未结束赛程占用表</p>
     </div>
     <div class="panel workflow-step">
       <span class="workflow-step__num">Step 02</span>
-      <strong>硬约束冲突求解</strong>
+      <strong>检查时间和场地</strong>
       <p>保证同人不同时、同场不撞车、避开已批准请假窗口</p>
     </div>
     <div class="panel workflow-step">
       <span class="workflow-step__num">Step 03</span>
-      <strong>Schema 校验存草案</strong>
-      <p>拦截非法选手/裁判幻觉 ID，仅写入草案表不写 Fixture</p>
+      <strong>检查对阵</strong>
+      <p>核对参赛资格、裁判身份和重复对阵</p>
     </div>
     <div class="panel workflow-step">
       <span class="workflow-step__num">Step 04</span>
-      <strong>人工勾选原子落库</strong>
-      <p>勾选确认后复用 save_fixture 生成草稿赛程并记审计</p>
+      <strong>确认场次</strong>
+      <p>保存所选场次并记录本次操作</p>
     </div>
   </section>
 
@@ -78,7 +78,7 @@
         <h2 id="pending-draft-heading">待人工确认的排赛草案 #{{ pending_draft.pk }}</h2>
         <div class="actions">
           <span class="badge draft">{{ pending_draft.get_status_display }}</span>
-          <span class="ai-pill">引擎：{{ pending_draft.engine_mode }}</span>
+          <span class="ai-pill">{% if pending_draft.engine_mode == "live_llm" %}在线建议{% else %}本地建议{% endif %}</span>
         </div>
       </div>
       <p class="draft-summary">{{ pending_draft.summary }}</p>
@@ -105,7 +105,7 @@
           </label>
         {% endfor %}
         <div class="actions">
-          <button type="submit">{% include 'icon.html' with name="check" %}确认落库所选场次（保存为赛程草稿）</button>
+          <button type="submit">{% include 'icon.html' with name="check" %}将所选场次保存为草稿</button>
         </div>
       </form>
 
@@ -126,7 +126,7 @@
               <strong>草案 #{{ item.pk }}（{{ item.proposals_json|length }} 场建议）</strong>
               <span class="badge {% if item.status == 'pending' %}draft{% elif item.status == 'applied' %}open{% endif %}">{{ item.get_status_display }}</span>
             </div>
-            <small>发起人：{{ item.created_by.username }} · 引擎：{{ item.engine_mode }} · {{ item.created_at|date:"Y-m-d H:i" }}</small>
+            <small>发起人：{{ item.created_by.username }} · {{ item.created_at|date:"Y-m-d H:i" }}</small>
           </div>
         {% endfor %}
       </div>

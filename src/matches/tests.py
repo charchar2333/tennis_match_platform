@@ -106,7 +106,7 @@ class MatchFlowTests(TestCase):
         self.assertEqual(recorded.status_code, 302)
         response = self.client.post(
             f"/matches/fixtures/{fixture.id}/publish/",
-            {"winner_id": self.player.id},
+            {"winner_id": self.player.id, "result_revision": Fixture.objects.get(pk=fixture.pk).revision},
         )
         self.assertEqual(response.status_code, 200)
         fixture.refresh_from_db()
@@ -236,7 +236,7 @@ class MultiSportAndScoreTests(TestCase):
             f"/matches/fixtures/{fixture.pk}/result/",
             {"winner_id": self.player_c.pk, "loser_id": self.player_b.pk, "score_summary": "21-12, 21-14"},
         )
-        pub = self.client.post(f"/matches/fixtures/{fixture.pk}/publish/", {"winner_id": self.player_c.pk})
+        pub = self.client.post(f"/matches/fixtures/{fixture.pk}/publish/", {"winner_id": self.player_c.pk, "result_revision": Fixture.objects.get(pk=fixture.pk).revision})
         self.assertEqual(pub.status_code, 200)
         detail = self.client.get(f"/matches/{ev.pk}/")
         self.assertContains(detail, "21-12, 21-14")
@@ -271,7 +271,7 @@ class MultiSportAndScoreTests(TestCase):
             {"winner_id": self.player_a.pk, "loser_id": self.player_b.pk, "score_summary": "<script>1</script>"},
         )
         self.assertEqual(xss.status_code, 302)
-        self.client.post(f"/matches/fixtures/{fixture.pk}/publish/", {"winner_id": self.player_a.pk})
+        self.client.post(f"/matches/fixtures/{fixture.pk}/publish/", {"winner_id": self.player_a.pk, "result_revision": Fixture.objects.get(pk=fixture.pk).revision})
         detail = self.client.get(f"/matches/{ev.pk}/")
         self.assertContains(detail, "&lt;script&gt;1&lt;/script&gt;")
         self.assertNotContains(detail, "<script>1</script>", html=False)

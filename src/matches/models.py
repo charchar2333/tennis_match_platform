@@ -1,4 +1,6 @@
 """赛事、报名与场次。主责：周启泰。"""
+from hashlib import sha256
+
 from django.conf import settings
 from django.db import models
 
@@ -137,6 +139,8 @@ class Fixture(models.Model):
     )
     court = models.CharField(max_length=40, blank=True)
     scheduled_at = models.DateTimeField(null=True, blank=True)
+    # Manual schedules have a start time only. Preserve the spacing chosen for generated draws.
+    interval_minutes = models.PositiveSmallIntegerField(default=0, editable=False)
     schedule_published = models.BooleanField(default=False)
     result_published = models.BooleanField(default=False)
     winner = models.ForeignKey(
@@ -150,6 +154,16 @@ class Fixture(models.Model):
 
     class Meta:
         verbose_name = "场次"
+
+    @property
+    def revision(self):
+        state = (
+            self.pk, self.player_a_id, self.player_b_id, self.referee_id,
+            self.scheduled_at.timestamp() if self.scheduled_at else None,
+            self.court, self.interval_minutes, self.schedule_published,
+            self.winner_id, self.score_summary, self.result_published,
+        )
+        return sha256(repr(state).encode()).hexdigest()
 
     @property
     def loser(self):

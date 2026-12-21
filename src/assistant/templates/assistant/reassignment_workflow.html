@@ -7,9 +7,9 @@
 
   <section class="hero hero--detail">
     <div class="ai-status-bar">
-      <span class="ai-pill ai-pill--hero">{% include 'icon.html' with name="sparkles" %}Workflow 1B · 请假获批后智能调赛</span>
+      <span class="ai-pill ai-pill--hero">{% include 'icon.html' with name="sparkles" %}请假后调整赛程</span>
       <span class="ai-pill ai-pill--hero">场次 #{{ fixture.pk }}</span>
-      <span class="ai-pill ai-pill--hero">引擎：{% if live_llm_ready %}live_llm + local 兜底{% else %}local_engine{% endif %}</span>
+      <span class="ai-pill ai-pill--hero">{% if live_llm_ready %}在线助手可用{% else %}本地助手{% endif %}</span>
     </div>
     <h1>AI 调赛建议：{{ fixture.player_a }} 对 {{ fixture.player_b }}</h1>
     <p>原定时间：{% if fixture.scheduled_at %}{{ fixture.scheduled_at|date:"Y-m-d H:i" }}{% else %}待定{% endif %} · 场地：{{ fixture.court|default:"待定" }} · 当前主裁：{{ fixture.referee|default:"空缺" }}</p>
@@ -18,7 +18,7 @@
   <section class="panel draft-box">
     <div class="privacy-note">
       {% include 'icon.html' with name="shield" %}
-      <span>隐私最小化保护（TM-03 / TM-15）：本工作流仅根据请假单的获批状态与角色匹配空闲替补与时段，绝不读取、不外发、不展示任何请假私人事由。</span>
+      <span>这里只核对请假状态、场次和人员安排，不显示请假事由。顺延前请确认选手和裁判能在新时间到场。</span>
     </div>
 
     {% if error %}
@@ -44,7 +44,7 @@
         <h2 id="reassign-draft-heading">待人工确认的调赛方案 #{{ pending_draft.pk }}</h2>
         <div class="actions">
           <span class="badge draft">{{ pending_draft.get_status_display }}</span>
-          <span class="ai-pill">引擎：{{ pending_draft.engine_mode }}</span>
+          <span class="ai-pill">{% if pending_draft.engine_mode == "live_llm" %}在线建议{% else %}本地建议{% endif %}</span>
         </div>
       </div>
       <p class="draft-summary">{{ pending_draft.summary }}</p>

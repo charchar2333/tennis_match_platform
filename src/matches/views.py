@@ -1,15 +1,13 @@
 """赛事管理与已发布内容的浏览入口。"""
-from hashlib import sha256
-
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from audit.services import client_ip
-from leave.models import LeaveRequest, LeaveStatus
+from leave.models import active_leave_query
 from matches import services
 from matches.catalog import catalog, filtered_catalog, visible_events
 from matches.forms import FixtureForm, ResultForm, TournamentForm
@@ -61,7 +59,7 @@ def tournament_detail(request, pk):
     results = list(published_results(tournament))
     managed_fixtures = ()
     if can_manage:
-        approved_leave = LeaveRequest.objects.filter(fixture_id=OuterRef("pk"), status=LeaveStatus.APPROVED)
+        approved_leave = active_leave_query()
         managed_fixtures = schedules.annotate(approved_leave=Exists(approved_leave))
     return render(request, "matches/detail.html", {
         "tournament": tournament, "can_manage": can_manage,
@@ -148,17 +146,10 @@ def my_fixtures(request):
     require_role(request.user, Role.REFEREE)
     fixtures = Fixture.objects.filter(
         referee=request.user, tournament__published=True, schedule_published=True,
-    ).select_related("tournament", "player_a", "player_b").order_by("scheduled_at", "pk")
+    ).annotate(approved_leave=Exists(active_leave_query())).select_related(
+        "tournament", "player_a", "player_b"
+    ).order_by("result_published", "scheduled_at", "pk")
     return render(request, "matches/assignments.html", {"fixtures": fixtures})
-
-
-def _fixture_revision(fixture):
-    snapshot = (
-        fixture.pk, fixture.player_a_id, fixture.player_b_id, fixture.referee_id,
-        fixture.scheduled_at, fixture.court, fixture.schedule_published,
-        fixture.winner_id, fixture.result_published,
-    )
-    return sha256(repr(snapshot).encode()).hexdigest()
 
 
 @login_required
@@ -173,7 +164,7 @@ def fixture_form(request, pk, fixture_pk=None):
         initial = {
             "player_a": fixture.player_a_id, "player_b": fixture.player_b_id,
             "referee": fixture.referee_id, "scheduled_at": fixture.scheduled_at,
-            "court": fixture.court, "revision": _fixture_revision(fixture),
+            "court": fixture.court, "revision": fixture.revision,
         }
     form = FixtureForm(tournament, request.POST if request.method == "POST" else None, initial=initial)
     if form.is_valid():
@@ -233,6 +224,7 @@ def result_record(request, pk):
     form = ResultForm(
         fixture, request.POST if request.method == "POST" else None,
         initial={
+            "revision": fixture.revision,
             "winner_id": fixture.winner,
             "loser_id": fixture.loser,
             "score_summary": fixture.score_summary,
@@ -240,6 +232,8 @@ def result_record(request, pk):
     )
     if form.is_valid():
         try:
+            if (fixture.winner_id or form.cleaned_data["revision"]) and form.cleaned_data["revision"] != fixture.revision:
+                raise services.MatchError("场次或赛果已更新，请重新打开登记页面")
             services.record_result(
                 request.user,
                 fixture,
@@ -267,6 +261,8 @@ def publish_view(request, pk):
     try:
         if "winner_id" in request.POST and request.POST["winner_id"] != str(fixture.winner_id):
             raise services.MatchError("发布时不能修改已登记的胜者")
+        if request.POST.get("result_revision") != fixture.revision:
+            raise services.MatchError("赛果已变化，请重新核对胜者和比分后发布")
         services.publish_result(request.user, fixture, None, request.POST, client_ip(request))
     except services.MatchError as exc:
         return _error(request, fixture.tournament, exc)

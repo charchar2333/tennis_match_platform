@@ -46,8 +46,8 @@
   {% if user.is_authenticated %}
     <section class="panel ai-banner" aria-label="智能赛事工作流入口">
       <div class="ai-banner__copy">
-        <h2>{% include 'icon.html' with name="sparkles" %}带安全护栏的 AI 赛事助手与智能工作流</h2>
-        <p>支持运动科普问答、权限隔离的个人赛程/执裁查询与请假文案起草；赛事工作人员可在已发布赛事页一键启动 Human-in-the-Loop 智能排赛与请假替补调赛。</p>
+        <h2>{% include 'icon.html' with name="sparkles" %}AI 赛事助手</h2>
+        <p>了解运动规则、查询本人赛程和执裁安排，或起草请假说明。工作人员可以在赛事详情页生成排赛和调赛建议，核对后再确认。</p>
       </div>
       <a class="button ai-accent" href="{% url 'assistant-workspace' %}">打开 AI 工作台 {% include 'icon.html' with name="arrow" %}</a>
     </section>

@@ -60,6 +60,7 @@ class FixtureForm(forms.Form):
 
 
 class ResultForm(forms.Form):
+    revision = forms.CharField(widget=forms.HiddenInput, max_length=64, required=False)
     winner_id = forms.ModelChoiceField(label="胜者", queryset=User.objects.none(), empty_label="请选择胜者")
     loser_id = forms.ModelChoiceField(label="负者", queryset=User.objects.none(), empty_label="请选择负者")
     score_summary = forms.CharField(

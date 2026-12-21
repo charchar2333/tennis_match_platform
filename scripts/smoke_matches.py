@@ -136,8 +136,18 @@ def exercise(port, password):
         "player_a": 3, "player_b": 4, "referee": "", "court": "演示一号场",
         "scheduled_at": stamp(now + timedelta(days=2)),
     }
-    staff.post(event + "fixtures/new/", data)
-    staff.post(event + "fixtures/new/", {**data, "court": "演示二号场"})
+    # Both operators see the same slot as free. Only one save may succeed.
+    create_gate = Barrier(2)
+
+    def arrange(operator):
+        create_gate.wait(timeout=10)
+        return operator.post(event + "fixtures/new/", data, expected=None)[0]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(arrange, (staff, manager))) == [302, 400]
+    staff.post(event + "fixtures/new/", {**data, "court": "演示二号场"}, expected=400)
+    staff.post(event + "fixtures/new/", {**data, "court": "演示二号场",
+                                         "scheduled_at": stamp(now + timedelta(days=2, hours=2))})
     assert "演示一号场" not in a.get(event)
     for fixture in (1, 2):
         staff.post(f"/matches/fixtures/{fixture}/schedule/", {"return_to": "event"})
@@ -155,7 +165,8 @@ def exercise(port, password):
     assert "演示一号场" in refs[winner_ref].get("/matches/fixtures/mine/")
     staff.post("/matches/fixtures/1/result/", {"winner_id": 3, "loser_id": 4})
     assert "<td>demo_player_a</td><td>1</td>" not in a.get(event)
-    staff.post("/matches/fixtures/1/publish/", {"return_to": "event"})
+    reviewed = Inputs(staff.get(event)).fields["result_revision"]
+    staff.post("/matches/fixtures/1/publish/", {"return_to": "event", "result_revision": reviewed})
     assert "<td>demo_player_a</td><td>1</td>" in a.get(event)
     assert "<td>demo_player_b</td><td>0</td>" in a.get(event)
 

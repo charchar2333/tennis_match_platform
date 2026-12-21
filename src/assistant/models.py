@@ -43,6 +43,8 @@ class AIWorkflowDraft(models.Model):
     )
     engine_mode = models.CharField("执行引擎", max_length=20, default="local_engine")
     summary = models.TextField("编排分析摘要")
+    source_revision = models.CharField(max_length=64, blank=True, default="")
+    interval_minutes = models.PositiveSmallIntegerField(default=60)
     proposals_json = models.JSONField("候选方案列表", default=list)
     created_at = models.DateTimeField("创建时间", auto_now_add=True)
     applied_at = models.DateTimeField("确认执行时间", null=True, blank=True)

@@ -1,8 +1,11 @@
 """强制绑定服务端 request.user 的只读受控工具集。对应 TM-14（纵深防御）。"""
-from django.db.models import Exists, OuterRef, Q
+import re
+from datetime import timedelta
+
+from django.db.models import Exists, Q
 from django.utils import timezone
 
-from leave.models import LeaveRequest, LeaveStatus
+from leave.models import LeaveRequest, active_leave_query
 from matches.catalog import catalog
 from matches.models import STAFF_ROLES, Fixture, Registration
 from org.models import Role
@@ -72,11 +75,13 @@ def tool_sports_encyclopedia(query):
     }
 
 
-def tool_visible_tournaments(user, sport_slug=None):
+def tool_visible_tournaments(user, sport_slug=None, *, open_only=False):
     """受控只读工具 2：严格复用 matches.catalog.catalog(user) 查询当前用户可见赛事。"""
     events = catalog(user)
     if sport_slug:
         events = events.filter(sport=sport_slug)
+    if open_only:
+        events = events.filter(phase="open")
     rows = []
     for event in events[:10]:
         rows.append(
@@ -93,7 +98,7 @@ def tool_visible_tournaments(user, sport_slug=None):
                 "signup_end": timezone.localtime(event.signup_end).strftime("%Y-%m-%d %H:%M"),
                 "schedule_count": getattr(event, "schedule_count", 0),
                 "registered": bool(getattr(event, "registered", False)),
-                "vacancies": int(getattr(event, "vacancies", 0)),
+                **({"unassigned_referee_matches": event.vacancies} if user.role == Role.REFEREE else {}),
             }
         )
     return {
@@ -114,8 +119,8 @@ def tool_personal_schedule(user):
         fixtures = list(
             Fixture.objects.filter(
                 tournament__published=True,
-                schedule_published=True,
-            )
+                schedule_published=True, result_published=False, scheduled_at__gte=timezone.now(),
+            ).annotate(needs_adjustment=Exists(active_leave_query()))
             .filter(Q(player_a=user) | Q(player_b=user))
             .select_related("tournament", "player_a", "player_b", "referee", "winner")
             .order_by("scheduled_at", "pk")[:10]
@@ -135,6 +140,7 @@ def tool_personal_schedule(user):
             "fixtures": [
                 {
                     "id": f.pk,
+                    "status": "请假获批，待调整" if f.needs_adjustment else "已安排",
                     "tournament_name": f.tournament.name,
                     "opponent": f.player_b.username if f.player_a_id == user.pk else f.player_a.username,
                     "court": f.court or "场地待定",
@@ -156,8 +162,8 @@ def tool_personal_schedule(user):
             Fixture.objects.filter(
                 referee=user,
                 tournament__published=True,
-                schedule_published=True,
-            )
+                schedule_published=True, result_published=False, scheduled_at__gte=timezone.now(),
+            ).annotate(needs_adjustment=Exists(active_leave_query()))
             .select_related("tournament", "player_a", "player_b")
             .order_by("scheduled_at", "pk")[:10]
         )
@@ -166,8 +172,8 @@ def tool_personal_schedule(user):
                 referee__isnull=True,
                 tournament__published=True,
                 schedule_published=True,
-                result_published=False,
-            )
+                result_published=False, scheduled_at__gte=timezone.now(),
+            ).annotate(needs_adjustment=Exists(active_leave_query())).filter(needs_adjustment=False)
             .select_related("tournament", "player_a", "player_b")
             .order_by("scheduled_at", "pk")[:8]
         )
@@ -177,6 +183,7 @@ def tool_personal_schedule(user):
             "assigned": [
                 {
                     "id": f.pk,
+                    "status": "请假获批，待调整" if f.needs_adjustment else "已安排",
                     "tournament_name": f.tournament.name,
                     "matchup": f"{f.player_a.username} 对 {f.player_b.username}",
                     "court": f.court or "场地待定",
@@ -191,6 +198,7 @@ def tool_personal_schedule(user):
             "vacant": [
                 {
                     "id": f.pk,
+                    "status": "请假获批，待调整" if f.needs_adjustment else "已安排",
                     "tournament_name": f.tournament.name,
                     "matchup": f"{f.player_a.username} 对 {f.player_b.username}",
                     "court": f.court or "场地待定",
@@ -206,10 +214,7 @@ def tool_personal_schedule(user):
 
     if user.role in STAFF_ROLES:
         published_events = catalog(user).filter(published=True)
-        approved_leave = LeaveRequest.objects.filter(
-            fixture_id=OuterRef("pk"),
-            status=LeaveStatus.APPROVED,
-        )
+        approved_leave = active_leave_query()
         flagged = list(
             Fixture.objects.filter(tournament__published=True, result_published=False)
             .annotate(has_approved_leave=Exists(approved_leave))
@@ -254,45 +259,70 @@ def tool_leave_reason_template(user, note):
             "message": "当前角色无需提交选手/裁判请假申请；如需处理获批请假后的调赛，请前往赛事管理页使用「AI 调赛建议」。",
         }
     base_qs = Fixture.objects.filter(
-        tournament__published=True,
-        schedule_published=True,
-        result_published=False,
-    ).select_related("tournament", "player_a", "player_b")
+        tournament__published=True, schedule_published=True,
+        result_published=False, scheduled_at__gte=timezone.now(),
+    ).select_related("tournament")
     if user.role == Role.PLAYER:
-        upcoming = base_qs.filter(Q(player_a=user) | Q(player_b=user)).order_by("scheduled_at", "pk").first()
+        base_qs = base_qs.filter(Q(player_a=user) | Q(player_b=user))
         role_title = "参赛选手"
     else:
-        upcoming = base_qs.filter(referee=user).order_by("scheduled_at", "pk").first()
+        base_qs = base_qs.filter(referee=user)
         role_title = "执裁主裁"
 
-    clean_note = (note or "").strip()
-    if len(clean_note) > 80:
-        clean_note = clean_note[:80]
-    if upcoming is not None:
-        time_text = (
-            timezone.localtime(upcoming.scheduled_at).strftime("%Y-%m-%d %H:%M")
-            if upcoming.scheduled_at
-            else "原定时间"
-        )
-        draft_text = (
-            f"尊敬的赛事组委会管理员：您好！我是「{upcoming.tournament.name}」第 #{upcoming.pk} 场"
-            f"（{time_text}，{upcoming.court or '待定场地'}）的{role_title} {user.username}。"
-            f"因个人安排存在冲突（事由说明：{clean_note or '临时课程/考试冲突'}），"
-            f"特向组委会申请本场请假，敬请审批并协助安排替补或调整赛程。给赛事组织带来的不便深表歉意！"
-        )
-        fixture_info = {
-            "id": upcoming.pk,
-            "tournament_name": upcoming.tournament.name,
-            "scheduled_at": time_text,
-            "court": upcoming.court or "待定场地",
-        }
-    else:
-        draft_text = (
-            f"尊敬的赛事组委会管理员：您好！我是{role_title} {user.username}。"
-            f"因个人时间冲突（事由说明：{clean_note or '临时课程/考试冲突'}），"
-            f"特申请对应已发布场次请假，烦请管理员审核。感谢理解与支持！"
-        )
-        fixture_info = None
+    text = (note or "").strip()
+    day = re.search(r"(本|这|下)?(?:星期|周|礼拜)([一二三四五六日天])", text)
+    date = re.search(r"(?:(\d{4})[年/-])?(\d{1,2})[月/-](\d{1,2})", text)
+    number = re.search(r"(?:第|#)\s*(\d+)\s*场?", text)
+    if number:
+        base_qs = base_qs.filter(pk=int(number[1])) if len(number[1]) <= 9 else base_qs.none()
+    if date and date[1] == "0000":
+        return {"eligible": False, "message": "请核对日期，助手不会自动提交请假单。"}
+    if date:
+        base_qs = base_qs.filter(scheduled_at__month=int(date[2]), scheduled_at__day=int(date[3]))
+        if date[1]:
+            base_qs = base_qs.filter(scheduled_at__year=int(date[1]))
+    if day:
+        weekday = "一二三四五六日".index(day[2].replace("天", "日"))
+        today = timezone.localdate()
+        if day[1]:
+            target = today + timedelta(days=weekday - today.weekday() + (7 if day[1]=="下" else 0))
+            base_qs = base_qs.filter(scheduled_at__date=target)
+        else:
+            base_qs = base_qs.filter(scheduled_at__iso_week_day=weekday+1)
+    for keyword, offset in (("今天", 0), ("明天", 1), ("后天", 2)):
+        if keyword in text:
+            base_qs = base_qs.filter(scheduled_at__date=timezone.localdate()+timedelta(days=offset))
+    for period, hours in (("上午",(0,11)),("早上",(0,11)),("下午",(12,17)),("晚上",(18,23))):
+        if period in text:
+            base_qs = base_qs.filter(scheduled_at__hour__range=hours)
+    sport = detect_sport_slug(text)
+    if sport:
+        base_qs = base_qs.filter(tournament__sport=sport)
+    matches = list(base_qs.order_by("scheduled_at", "pk")[:5])
+    if len(matches) != 1:
+        options = "、".join(f"第{f.pk}场（{timezone.localtime(f.scheduled_at):%m月%d日 %H:%M}）" for f in matches)
+        prompt = f"请指定要请假的场次，可选{options}。请在提问中加上场次编号。" if matches else "没有找到符合该时间的本人场次，请核对日期或场次编号。"
+        return {"eligible": False, "message": prompt + "助手不会自动提交请假单。"}
+    upcoming = matches[0]
+    reason = next((word for word in ("专业课考试", "考试", "课程", "实验课", "上课") if word in text), "个人安排")
+    clean_note = f"因{reason}与比赛时间冲突"
+    time_text = (
+        timezone.localtime(upcoming.scheduled_at).strftime("%Y-%m-%d %H:%M")
+        if upcoming.scheduled_at
+        else "原定时间"
+    )
+    draft_text = (
+        f"尊敬的赛事组委会管理员：您好！我是「{upcoming.tournament.name}」第 #{upcoming.pk} 场"
+        f"（{time_text}，{upcoming.court or '待定场地'}）的{role_title} {user.username}。"
+        f"{clean_note}，"
+        f"特向组委会申请本场请假，敬请审批并协助安排替补或调整赛程。给赛事组织带来的不便深表歉意！"
+    )
+    fixture_info = {
+        "id": upcoming.pk,
+        "tournament_name": upcoming.tournament.name,
+        "scheduled_at": time_text,
+        "court": upcoming.court or "待定场地",
+    }
     return {
         "tool": "leave_draft",
         "eligible": True,
