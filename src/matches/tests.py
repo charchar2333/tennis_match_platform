@@ -106,9 +106,172 @@ class MatchFlowTests(TestCase):
         self.assertEqual(recorded.status_code, 302)
         response = self.client.post(
             f"/matches/fixtures/{fixture.id}/publish/",
-            {"winner_id": self.player.id},
+            {"winner_id": self.player.id, "result_revision": Fixture.objects.get(pk=fixture.pk).revision},
         )
         self.assertEqual(response.status_code, 200)
         fixture.refresh_from_db()
         self.assertTrue(fixture.result_published)
         self.assertEqual(fixture.winner_id, self.player.id)
+
+
+class MultiSportAndScoreTests(TestCase):
+    def setUp(self):
+        now = timezone.now().replace(microsecond=0)
+        self.club = WorkGroup.objects.create(name="羽球演示社")
+        self.staff = User.objects.create_user("ms_staff", password="Password1", role=Role.STAFF, work_group=self.club)
+        self.player_a = User.objects.create_user("ms_player_a", password="Password1", role=Role.PLAYER, work_group=self.club)
+        self.player_b = User.objects.create_user("ms_player_b", password="Password1", role=Role.PLAYER, work_group=self.club)
+        self.player_c = User.objects.create_user("ms_player_c", password="Password1", role=Role.PLAYER, work_group=self.club)
+        self.start = now - timedelta(hours=1)
+        self.end = now + timedelta(days=2)
+
+    def _local_str(self, dt):
+        return timezone.localtime(dt).strftime("%Y-%m-%dT%H:%M:%S")
+
+    def test_legacy_tournament_post_without_sport_defaults_to_tennis(self):
+        self.client.force_login(self.staff)
+        resp = self.client.post(
+            "/matches/new/",
+            {
+                "name": "向后兼容旧表单赛事",
+                "event_type": "singles",
+                "signup_start": self._local_str(self.start),
+                "signup_end": self._local_str(self.end),
+            },
+        )
+        self.assertEqual(resp.status_code, 302)
+        ev = Tournament.objects.get(name="向后兼容旧表单赛事")
+        self.assertEqual(ev.sport, "tennis")
+        self.assertEqual(ev.format_note, "")
+        self.assertEqual(ev.host_club_id, self.club.pk)
+
+    def test_multi_sport_creation_and_catalog_sport_filtering(self):
+        self.client.force_login(self.staff)
+        resp = self.client.post(
+            "/matches/new/",
+            {
+                "name": "校园羽毛球精英单打",
+                "sport": "badminton",
+                "event_type": "singles",
+                "format_note": "21 分三局两胜",
+                "signup_start": self._local_str(self.start),
+                "signup_end": self._local_str(self.end),
+            },
+        )
+        self.assertEqual(resp.status_code, 302)
+        badminton_ev = Tournament.objects.get(name="校园羽毛球精英单打")
+        badminton_ev.published = True
+        badminton_ev.save()
+
+        pickle_ev = Tournament.objects.create(
+            name="校园匹克球体验杯",
+            sport="pickleball",
+            format_note="11 分双跳制",
+            signup_start=self.start,
+            signup_end=self.end,
+            published=True,
+        )
+
+        self.client.force_login(self.player_a)
+        only_badminton = self.client.get("/matches/", {"sport": "badminton"})
+        self.assertContains(only_badminton, badminton_ev.name)
+        self.assertContains(only_badminton, "21 分三局两胜")
+        self.assertNotContains(only_badminton, pickle_ev.name)
+
+        only_pickle = self.client.get("/matches/", {"sport": "pickleball", "status": "open"})
+        self.assertContains(only_pickle, pickle_ev.name)
+        self.assertNotContains(only_pickle, badminton_ev.name)
+
+        invalid_sport = self.client.get("/matches/", {"sport": "invalid-sport"})
+        self.assertContains(invalid_sport, badminton_ev.name)
+        self.assertContains(invalid_sport, pickle_ev.name)
+
+    def test_score_summary_recorded_published_and_cleared_on_player_swap(self):
+        from matches.services import save_fixture
+
+        ev = Tournament.objects.create(
+            name="羽球比分测试赛",
+            sport="badminton",
+            signup_start=self.start,
+            signup_end=self.end,
+            published=True,
+        )
+        for p in (self.player_a, self.player_b, self.player_c):
+            Registration.objects.create(tournament=ev, player=p)
+        fixture = Fixture.objects.create(
+            tournament=ev,
+            player_a=self.player_a,
+            player_b=self.player_b,
+            court="1号羽球场",
+            scheduled_at=self.end,
+            schedule_published=True,
+        )
+
+        self.client.force_login(self.staff)
+        rec = self.client.post(
+            f"/matches/fixtures/{fixture.pk}/result/",
+            {"winner_id": self.player_a.pk, "loser_id": self.player_b.pk, "score_summary": "21-18, 21-15"},
+        )
+        self.assertEqual(rec.status_code, 302)
+        fixture.refresh_from_db()
+        self.assertEqual(fixture.score_summary, "21-18, 21-15")
+
+        # Swapping player before result publication must clear both winner and score_summary.
+        save_fixture(
+            self.staff,
+            ev,
+            player_a=self.player_c,
+            player_b=self.player_b,
+            referee=None,
+            court="1号羽球场",
+            scheduled_at=self.end,
+            fixture=fixture,
+        )
+        fixture.refresh_from_db()
+        self.assertIsNone(fixture.winner_id)
+        self.assertEqual(fixture.score_summary, "")
+
+        # Re-record and publish with score_summary and verify ranking HTML contract preserved.
+        self.client.post(
+            f"/matches/fixtures/{fixture.pk}/result/",
+            {"winner_id": self.player_c.pk, "loser_id": self.player_b.pk, "score_summary": "21-12, 21-14"},
+        )
+        pub = self.client.post(f"/matches/fixtures/{fixture.pk}/publish/", {"winner_id": self.player_c.pk, "result_revision": Fixture.objects.get(pk=fixture.pk).revision})
+        self.assertEqual(pub.status_code, 200)
+        detail = self.client.get(f"/matches/{ev.pk}/")
+        self.assertContains(detail, "21-12, 21-14")
+        self.assertContains(detail, "<td>ms_player_c</td><td>1</td>")
+        self.assertContains(detail, "<td>ms_player_b</td><td>0</td>")
+
+    def test_score_summary_rejects_control_chars_and_escapes_html(self):
+        ev = Tournament.objects.create(
+            name="比分安全校验赛",
+            sport="tennis",
+            signup_start=self.start,
+            signup_end=self.end,
+            published=True,
+        )
+        fixture = Fixture.objects.create(
+            tournament=ev,
+            player_a=self.player_a,
+            player_b=self.player_b,
+            court="一号场",
+            scheduled_at=self.end,
+            schedule_published=True,
+        )
+        self.client.force_login(self.staff)
+        bad = self.client.post(
+            f"/matches/fixtures/{fixture.pk}/result/",
+            {"winner_id": self.player_a.pk, "loser_id": self.player_b.pk, "score_summary": "6-4\x07"},
+        )
+        self.assertEqual(bad.status_code, 400)
+
+        xss = self.client.post(
+            f"/matches/fixtures/{fixture.pk}/result/",
+            {"winner_id": self.player_a.pk, "loser_id": self.player_b.pk, "score_summary": "<script>1</script>"},
+        )
+        self.assertEqual(xss.status_code, 302)
+        self.client.post(f"/matches/fixtures/{fixture.pk}/publish/", {"winner_id": self.player_a.pk, "result_revision": Fixture.objects.get(pk=fixture.pk).revision})
+        detail = self.client.get(f"/matches/{ev.pk}/")
+        self.assertContains(detail, "&lt;script&gt;1&lt;/script&gt;")
+        self.assertNotContains(detail, "<script>1</script>", html=False)

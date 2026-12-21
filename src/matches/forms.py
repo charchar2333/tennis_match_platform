@@ -13,11 +13,30 @@ def local_datetime(label):
 
 class TournamentForm(forms.Form):
     name = forms.CharField(label="赛事名称", max_length=80)
+    sport = forms.ChoiceField(label="运动项目", choices=(), required=False, initial="tennis")
     event_type = forms.ChoiceField(
         label="项目", choices=Tournament.EventType.choices, initial=Tournament.EventType.SINGLES,
     )
+    format_note = forms.CharField(
+        label="赛制说明（可选）",
+        max_length=80,
+        required=False,
+        widget=forms.TextInput(attrs={"placeholder": "如：一盘6局决胜，6-6抢七 / 21分制三局两胜"}),
+    )
     signup_start = local_datetime("报名开始")
     signup_end = local_datetime("报名截止")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from sports.models import SportProfile
+
+        choices = list(SportProfile.objects.order_by("sort_order", "pk").values_list("slug", "name"))
+        if not choices:
+            choices = [("tennis", "网球")]
+        self.fields["sport"].choices = choices
+
+    def clean_sport(self):
+        return (self.cleaned_data.get("sport") or "tennis").strip().lower()
 
 
 class FixtureForm(forms.Form):
@@ -41,8 +60,15 @@ class FixtureForm(forms.Form):
 
 
 class ResultForm(forms.Form):
+    revision = forms.CharField(widget=forms.HiddenInput, max_length=64, required=False)
     winner_id = forms.ModelChoiceField(label="胜者", queryset=User.objects.none(), empty_label="请选择胜者")
     loser_id = forms.ModelChoiceField(label="负者", queryset=User.objects.none(), empty_label="请选择负者")
+    score_summary = forms.CharField(
+        label="比分详情（可选）",
+        max_length=60,
+        required=False,
+        widget=forms.TextInput(attrs={"placeholder": "如：6-4, 6-3 或 21-18, 21-15"}),
+    )
 
     def __init__(self, fixture, *args, **kwargs):
         super().__init__(*args, **kwargs)

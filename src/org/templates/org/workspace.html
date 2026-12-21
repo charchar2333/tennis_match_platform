@@ -1,0 +1,143 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}组织管理{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'org/org.css' %}">{% endblock %}
+{% block content %}
+  <header class="heading">
+    <h1>组织与人员管理</h1>
+    <a class="button" href="{% url 'org-member-create' %}">{% include 'icon.html' with name="plus" %}新建人员档案</a>
+  </header>
+
+  {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+
+  <div class="org-grid">
+    <section class="panel board" aria-labelledby="workgroups-heading">
+      <div class="board-heading">
+        <h2 id="workgroups-heading">{% include 'icon.html' with name="players" %}工作组管理</h2>
+        <small>共 {{ groups|length }} 个工作组</small>
+      </div>
+
+      <form method="post" action="{% url 'org-group-create' %}" class="org-group-form">
+        {% csrf_token %}
+        <div class="field">
+          <label for="{{ group_form.name.id_for_label }}">新增工作组</label>
+          {{ group_form.name }}
+        </div>
+        <button type="submit">{% include 'icon.html' with name="plus" %}新增工作组</button>
+      </form>
+
+      {% if groups %}
+        <div class="org-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">工作组名称</th>
+                <th scope="col">成员人数</th>
+                <th scope="col">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for group in groups %}
+                <tr>
+                  <td>{{ group.name }}</td>
+                  <td>{{ group.member_count }} 人</td>
+                  <td>
+                    <div class="org-row-actions">
+                      <a class="button secondary" href="{% url 'org-group-edit' group.pk %}">重命名</a>
+                      <form method="post" action="{% url 'org-group-delete' group.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" class="danger">删除</button>
+                      </form>
+                    </div>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="empty">当前尚未创建工作组，请先在上方新增工作组。</p>
+      {% endif %}
+    </section>
+
+    <section class="panel board" aria-labelledby="members-heading">
+      <div class="board-heading">
+        <h2 id="members-heading">{% include 'icon.html' with name="person" %}人员档案与角色分配</h2>
+        <small>共 {{ members|length }} 名人员</small>
+      </div>
+
+      <form method="get" action="{% url 'org-workspace' %}" class="org-filter-form" role="search" aria-label="筛选人员档案">
+        <div class="field">
+          <label for="filter-group">按工作组筛选</label>
+          <select id="filter-group" name="group">
+            <option value="">全部工作组</option>
+            {% for group in groups %}
+              <option value="{{ group.pk }}" {% if selected_group == group.pk|stringformat:"s" %}selected{% endif %}>{{ group.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="filter-role">按角色筛选</label>
+          <select id="filter-role" name="role">
+            <option value="">全部角色</option>
+            {% for value, label in roles %}
+              <option value="{{ value }}" {% if selected_role == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="actions">
+          <a class="button secondary" href="{% url 'org-workspace' %}">重置</a>
+          <button type="submit">筛选</button>
+        </div>
+      </form>
+
+      {% if members %}
+        <div class="org-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">用户名</th>
+                <th scope="col">所属工作组</th>
+                <th scope="col">当前角色</th>
+                <th scope="col">快捷分配角色</th>
+                <th scope="col">档案操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for member in members %}
+                <tr>
+                  <td>{{ member.username }}{% if member.pk == user.pk %} <small>（当前账号）</small>{% endif %}</td>
+                  <td>{% if member.work_group %}{{ member.work_group.name }}{% else %}未分配{% endif %}</td>
+                  <td><span class="badge">{{ member.get_role_display }}</span></td>
+                  <td>
+                    <form method="post" action="{% url 'assign-role' member.pk %}" class="org-role-form">
+                      {% csrf_token %}
+                      <input type="hidden" name="return_to" value="org">
+                      <select name="new_role" aria-label="为 {{ member.username }} 分配角色">
+                        {% for value, label in roles %}
+                          <option value="{{ value }}" {% if member.role == value %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                      </select>
+                      <button type="submit" class="secondary">变更</button>
+                    </form>
+                  </td>
+                  <td>
+                    <div class="org-row-actions">
+                      <a class="button secondary" href="{% url 'org-member-edit' member.pk %}">编辑</a>
+                      <form method="post" action="{% url 'org-member-delete' member.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" class="danger">删除</button>
+                      </form>
+                    </div>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="empty">当前筛选条件下没有人员档案。</p>
+      {% endif %}
+    </section>
+  </div>
+{% endblock %}

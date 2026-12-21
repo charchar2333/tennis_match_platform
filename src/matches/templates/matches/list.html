@@ -4,22 +4,34 @@
   <section class="hero">
     <p class="eyebrow">Tournaments</p>
     <h1>赛事中心</h1>
-    {% if can_manage %}
-      <a class="button" href="{% url 'tournament-create' %}">{% include 'icon.html' with name="plus" %}创建赛事</a>
-    {% elif user.role == 'referee' %}
-      <a class="button" href="{% url 'my-fixtures' %}">我的执裁 {% include 'icon.html' with name="arrow" %}</a>
-    {% else %}
-      <a class="button" href="{% url 'my-registrations' %}">我的报名 {% include 'icon.html' with name="arrow" %}</a>
-    {% endif %}
+    <div class="actions">
+      {% if can_manage %}
+        <a class="button" href="{% url 'tournament-create' %}">{% include 'icon.html' with name="plus" %}创建赛事</a>
+      {% elif user.role == 'referee' %}
+        <a class="button" href="{% url 'my-fixtures' %}">我的执裁 {% include 'icon.html' with name="arrow" %}</a>
+      {% else %}
+        <a class="button" href="{% url 'my-registrations' %}">我的报名 {% include 'icon.html' with name="arrow" %}</a>
+      {% endif %}
+      <a class="button outline" href="{% url 'sports-list' %}">{% include 'icon.html' with name="book" %}运动百科</a>
+    </div>
   </section>
+  {% if sports %}
+    <nav aria-label="按运动项目筛选" class="sport-filters">
+      <a href="?{% if status %}status={{ status }}{% endif %}{% if search %}{% if status %}&amp;{% endif %}q={{ search|urlencode }}{% endif %}" {% if not selected_sport %}aria-current="true"{% endif %}>全部项目</a>
+      {% for item in sports %}
+        <a href="?sport={{ item.slug }}{% if status %}&amp;status={{ status }}{% endif %}{% if search %}&amp;q={{ search|urlencode }}{% endif %}" {% if selected_sport == item.slug %}aria-current="true"{% endif %}>{% include 'icon.html' with name=item.icon_name %}{{ item.name }}</a>
+      {% endfor %}
+    </nav>
+  {% endif %}
   <div class="heading toolbar">
     <nav aria-label="按赛事状态筛选" class="filters">
       {% for key, label in filters.items %}
-        <a href="?status={{ key }}{% if search %}&amp;q={{ search|urlencode }}{% endif %}" {% if key == status %}aria-current="true"{% endif %}>{{ label }}</a>
+        <a href="?status={{ key }}{% if selected_sport %}&amp;sport={{ selected_sport }}{% endif %}{% if search %}&amp;q={{ search|urlencode }}{% endif %}" {% if key == status %}aria-current="true"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>
     <form role="search" class="search" method="get">
       {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+      {% if selected_sport %}<input type="hidden" name="sport" value="{{ selected_sport }}">{% endif %}
       <input name="q" type="search" value="{{ search }}" placeholder="搜索赛事名称" aria-label="搜索赛事名称" maxlength="80">
       <button class="plain" aria-label="搜索">{% include 'icon.html' with name="search" %}</button>
     </form>

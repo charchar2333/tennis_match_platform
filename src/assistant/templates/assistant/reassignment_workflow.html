@@ -1,0 +1,81 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}AI 请假调赛建议 · 场次 #{{ fixture.pk }}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'assistant/assistant.css' %}">{% endblock %}
+{% block content %}
+  <a class="back" href="{% url 'tournament-detail' tournament.pk %}">{% include 'icon.html' with name="arrow" %}返回 {{ tournament.name }}</a>
+
+  <section class="hero hero--detail">
+    <div class="ai-status-bar">
+      <span class="ai-pill ai-pill--hero">{% include 'icon.html' with name="sparkles" %}请假后调整赛程</span>
+      <span class="ai-pill ai-pill--hero">场次 #{{ fixture.pk }}</span>
+      <span class="ai-pill ai-pill--hero">{% if live_llm_ready %}在线助手可用{% else %}本地助手{% endif %}</span>
+    </div>
+    <h1>AI 调赛建议：{{ fixture.player_a }} 对 {{ fixture.player_b }}</h1>
+    <p>原定时间：{% if fixture.scheduled_at %}{{ fixture.scheduled_at|date:"Y-m-d H:i" }}{% else %}待定{% endif %} · 场地：{{ fixture.court|default:"待定" }} · 当前主裁：{{ fixture.referee|default:"空缺" }}</p>
+  </section>
+
+  <section class="panel draft-box">
+    <div class="privacy-note">
+      {% include 'icon.html' with name="shield" %}
+      <span>这里只核对请假状态、场次和人员安排，不显示请假事由。顺延前请确认选手和裁判能在新时间到场。</span>
+    </div>
+
+    {% if error %}
+      <div class="alert" role="alert">{{ error }}</div>
+    {% endif %}
+
+    {% if fixture.result_published %}
+      <p class="alert">本场赛果已发布，不能执行调赛。</p>
+    {% else %}
+      <form method="post">
+        {% csrf_token %}
+        <div class="actions">
+          <button type="submit">{% include 'icon.html' with name="sparkles" %}{% if pending_draft %}重新生成 AI 调赛建议{% else %}生成 AI 调赛建议草案{% endif %}</button>
+          <a class="button secondary" href="{% url 'fixture-edit' tournament.pk fixture.pk %}">改用手动调整场次</a>
+        </div>
+      </form>
+    {% endif %}
+  </section>
+
+  {% if pending_draft %}
+    <section class="panel draft-box" aria-labelledby="reassign-draft-heading">
+      <div class="row">
+        <h2 id="reassign-draft-heading">待人工确认的调赛方案 #{{ pending_draft.pk }}</h2>
+        <div class="actions">
+          <span class="badge draft">{{ pending_draft.get_status_display }}</span>
+          <span class="ai-pill">{% if pending_draft.engine_mode == "live_llm" %}在线建议{% else %}本地建议{% endif %}</span>
+        </div>
+      </div>
+      <p class="draft-summary">{{ pending_draft.summary }}</p>
+
+      <form method="post" action="{% url 'assistant-draft-apply' pending_draft.pk %}" class="proposal-list">
+        {% csrf_token %}
+        <input type="hidden" name="revision" value="{{ revision }}">
+        {% for item in pending_draft.proposals_json %}
+          <label class="proposal-card">
+            <input type="radio" name="selected_indices" value="{{ forloop.counter0 }}" {% if forloop.first %}checked{% endif %}>
+            <div class="proposal-body">
+              <h3>{{ item.title }}</h3>
+              <div class="proposal-meta">
+                <span>对阵：{{ item.player_a_name }} 对 {{ item.player_b_name }}</span>
+                <span>主裁：{{ item.referee_name }}</span>
+                <span>时间：{{ item.scheduled_display }}</span>
+                <span>场地：{{ item.court }}</span>
+              </div>
+              <p class="proposal-reason">{{ item.reason }}</p>
+            </div>
+          </label>
+        {% endfor %}
+        <div class="actions">
+          <button type="submit">{% include 'icon.html' with name="check" %}采纳此方案调整场次</button>
+        </div>
+      </form>
+
+      <form method="post" action="{% url 'assistant-draft-discard' pending_draft.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="secondary">放弃此草案</button>
+      </form>
+    </section>
+  {% endif %}
+{% endblock %}

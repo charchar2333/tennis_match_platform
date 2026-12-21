@@ -1,15 +1,16 @@
-"""登录锁定、统一提示、口令规则与哈希。主责：李哲。"""
+"""登录锁定、统一提示、口令规则与修改口令。主责：李哲。"""
 from datetime import timedelta
 
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
-from django.test import TestCase
+from django.test import Client, TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import LoginLock
 from accounts.services import GENERIC_FAILURE, LOCKED_MESSAGE
 from audit.models import AuditLog
-from org.models import User
+from org.models import Role, User
 
 
 class LoginPolicyTests(TestCase):
@@ -86,3 +87,154 @@ class LoginPolicyTests(TestCase):
         with self.assertRaises(ValidationError):
             validate_password("abcdefgh")
         validate_password("abcd1234")
+
+
+class PasswordChangeTests(TestCase):
+    def setUp(self):
+        self.url = reverse("password-change")
+        self.users = {
+            role: User.objects.create_user(f"pw_{role}", password="OldPass123", role=role)
+            for role in Role.values
+        }
+
+    def test_anonymous_redirects_to_login(self):
+        self.assertRedirects(self.client.get(self.url), f"{reverse('login')}?next={self.url}")
+        self.assertRedirects(
+            self.client.post(
+                self.url,
+                {
+                    "old_password": "OldPass123",
+                    "new_password": "NewPass456",
+                    "confirm_password": "NewPass456",
+                },
+            ),
+            f"{reverse('login')}?next={self.url}",
+        )
+
+    def test_all_four_roles_can_change_password_and_keep_session(self):
+        for role, user in self.users.items():
+            with self.subTest(role=role):
+                client = Client()
+                login_resp = client.post(
+                    reverse("login"),
+                    {"username": user.username, "password": "OldPass123"},
+                )
+                self.assertRedirects(login_resp, reverse("home"))
+
+                get_resp = client.get(self.url)
+                self.assertEqual(get_resp.status_code, 200)
+                self.assertIn("no-store", get_resp.headers["Cache-Control"])
+
+                new_secret = f"NewPass9{role}"
+                post_resp = client.post(
+                    self.url,
+                    {
+                        "old_password": "OldPass123",
+                        "new_password": new_secret,
+                        "confirm_password": new_secret,
+                    },
+                )
+                self.assertRedirects(post_resp, reverse("home"))
+
+                user.refresh_from_db()
+                self.assertTrue(user.password.startswith("pbkdf2_sha256$"))
+                self.assertTrue(user.check_password(new_secret))
+                self.assertFalse(user.check_password("OldPass123"))
+
+                # Session remains valid after update_session_auth_hash
+                self.assertEqual(client.get(self.url).status_code, 200)
+
+                # Audit log exists and never stores plaintext or hash
+                log = AuditLog.objects.filter(actor=user, action="password_change").latest("pk")
+                self.assertEqual(log.ip, "127.0.0.1")
+                self.assertEqual(log.before_state, "")
+                self.assertEqual(log.after_state, "")
+                self.assertNotIn("OldPass123", log.before_state + log.after_state)
+                self.assertNotIn(new_secret, log.before_state + log.after_state)
+                self.assertNotIn("pbkdf2_sha256$", log.before_state + log.after_state)
+
+                # Logout: old password fails, new password succeeds
+                client.post(reverse("logout"))
+                bad_login = client.post(
+                    reverse("login"),
+                    {"username": user.username, "password": "OldPass123"},
+                )
+                self.assertContains(bad_login, GENERIC_FAILURE)
+                good_login = client.post(
+                    reverse("login"),
+                    {"username": user.username, "password": new_secret},
+                )
+                self.assertRedirects(good_login, reverse("home"))
+
+    def test_wrong_old_password_returns_400_and_no_echo(self):
+        user = self.users[Role.PLAYER]
+        original_hash = user.password
+        self.client.force_login(user)
+        response = self.client.post(
+            self.url,
+            {
+                "old_password": "WrongOld99",
+                "new_password": "ValidNew99",
+                "confirm_password": "ValidNew99",
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertContains(response, "当前口令不正确", status_code=400)
+        self.assertNotContains(response, "WrongOld99", status_code=400)
+        self.assertNotContains(response, "ValidNew99", status_code=400)
+        user.refresh_from_db()
+        self.assertEqual(user.password, original_hash)
+        self.assertFalse(AuditLog.objects.filter(actor=user, action="password_change").exists())
+
+    def test_weak_mismatched_and_reused_passwords_return_400_without_echo(self):
+        user = self.users[Role.REFEREE]
+        original_hash = user.password
+        self.client.force_login(user)
+        cases = [
+            ("short1", "short1"),
+            ("12345678", "12345678"),
+            ("abcdefgh", "abcdefgh"),
+            ("ValidNew1", "ValidNew2"),
+            ("OldPass123", "OldPass123"),
+        ]
+        for new_pw, confirm_pw in cases:
+            with self.subTest(new_pw=new_pw, confirm_pw=confirm_pw):
+                response = self.client.post(
+                    self.url,
+                    {
+                        "old_password": "OldPass123",
+                        "new_password": new_pw,
+                        "confirm_password": confirm_pw,
+                    },
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertNotContains(response, "OldPass123", status_code=400)
+                self.assertNotContains(response, new_pw, status_code=400)
+                self.assertNotContains(response, confirm_pw, status_code=400)
+        user.refresh_from_db()
+        self.assertEqual(user.password, original_hash)
+        self.assertFalse(AuditLog.objects.filter(actor=user, action="password_change").exists())
+
+    def test_missing_csrf_token_is_rejected(self):
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(self.users[Role.STAFF])
+        response = csrf_client.post(
+            self.url,
+            {
+                "old_password": "OldPass123",
+                "new_password": "NewPass456",
+                "confirm_password": "NewPass456",
+            },
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_password_change_page_has_csp_and_correct_nav_highlight(self):
+        self.client.force_login(self.users[Role.PLAYER])
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Content-Security-Policy", response)
+        self.assertIn("default-src 'self'", response["Content-Security-Policy"])
+        self.assertNotContains(response, 'href="/matches/" aria-current="location"')
+        self.assertContains(response, f'href="{self.url}" aria-current="page"')
+
+

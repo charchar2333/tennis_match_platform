@@ -20,7 +20,13 @@ class LeaveRequest(models.Model):
         on_delete=models.PROTECT,
         related_name="leave_requests",
     )
+    original_start = models.DateTimeField("请假对应的开赛时间", null=True, editable=False)
     reason = models.TextField()
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.original_start is None:
+            self.original_start = self.fixture.scheduled_at
+        super().save(*args, **kwargs)
     status = models.CharField(
         max_length=16,
         choices=LeaveStatus.choices,
@@ -30,6 +36,18 @@ class LeaveRequest(models.Model):
 
     class Meta:
         verbose_name = "请假单"
+
+
+def active_leave_query():
+    """只标记原时段仍在场上的申请人，保留历史审批记录。"""
+    from django.db.models import OuterRef, Q
+
+    return LeaveRequest.objects.filter(
+        Q(applicant_id=OuterRef("player_a_id")) | Q(applicant_id=OuterRef("player_b_id"))
+        | Q(applicant_id=OuterRef("referee_id")),
+        fixture_id=OuterRef("pk"), original_start=OuterRef("scheduled_at"),
+        status=LeaveStatus.APPROVED,
+    )
 
 
 class LeaveNotification(models.Model):

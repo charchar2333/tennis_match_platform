@@ -1,0 +1,63 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}赛事公告{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'notice/notice.css' %}">{% endblock %}
+{% block content %}
+  <header class="heading">
+    <h1>赛事公告</h1>
+    {% if can_manage %}
+      <a class="button" href="{% url 'notice-create' %}">{% include 'icon.html' with name="plus" %}发布公告</a>
+    {% endif %}
+  </header>
+
+  {% if can_manage %}
+    <nav class="filters" aria-label="公告状态筛选">
+      <a href="{% url 'notice-list' %}?status=all" {% if status_filter == 'all' %}aria-current="page"{% endif %}>全部公告</a>
+      <a href="{% url 'notice-list' %}?status=published" {% if status_filter == 'published' %}aria-current="page"{% endif %}>已发布</a>
+      <a href="{% url 'notice-list' %}?status=withdrawn" {% if status_filter == 'withdrawn' %}aria-current="page"{% endif %}>已撤回</a>
+    </nav>
+  {% endif %}
+
+  <section class="notice-list" aria-label="公告列表">
+    {% for announcement in announcements %}
+      <article class="panel notice-card">
+        <div class="notice-card__top">
+          <h2><a href="{% url 'notice-detail' announcement.pk %}">{{ announcement.title }}</a></h2>
+          <span class="badge {% if announcement.status == 'published' %}open{% else %}draft{% endif %}">{{ announcement.get_status_display }}</span>
+        </div>
+        <p class="notice-excerpt">{{ announcement.body|truncatechars:140 }}</p>
+        <div class="notice-card__footer">
+          <div class="meta">
+            <span>{% include 'icon.html' with name="person" %} {{ announcement.author.username }}</span>
+            <span>{% include 'icon.html' with name="clock" %} <time datetime="{{ announcement.updated_at|date:'c' }}">{{ announcement.updated_at|date:'Y-m-d H:i' }}</time></span>
+          </div>
+          <div class="notice-inline-actions">
+            <a class="link" href="{% url 'notice-detail' announcement.pk %}">查看详情 {% include 'icon.html' with name="arrow" %}</a>
+            {% if can_manage %}
+              <a class="button secondary" href="{% url 'notice-edit' announcement.pk %}">编辑</a>
+              {% if announcement.status == 'published' %}
+                <form method="post" action="{% url 'notice-withdraw' announcement.pk %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="return_to" value="list">
+                  <button type="submit" class="secondary">撤回</button>
+                </form>
+              {% else %}
+                <form method="post" action="{% url 'notice-publish' announcement.pk %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="return_to" value="list">
+                  <button type="submit">重新发布</button>
+                </form>
+              {% endif %}
+            {% endif %}
+          </div>
+        </div>
+      </article>
+    {% empty %}
+      <div class="panel empty">
+        {% include 'icon.html' with name="calendar" %}
+        <h2>暂无公告</h2>
+        <p>{% if can_manage %}当前筛选条件下还没有赛事公告，可点击右上角发布新公告。{% else %}目前还没有已发布的赛事公告。{% endif %}</p>
+      </div>
+    {% endfor %}
+  </section>
+{% endblock %}

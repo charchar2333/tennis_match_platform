@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}{{ title }}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'org/org.css' %}">{% endblock %}
+{% block content %}
+  <div class="form-page">
+    <a class="back" href="{% url 'org-workspace' %}">{% include 'icon.html' with name="arrow" %}返回组织管理</a>
+    <section class="panel">
+      <div class="form-intro">
+        <h1>{{ title }}</h1>
+        {% if member %}
+          <p>每名人员仅归属一个工作组；若调整角色，系统将同步记录角色变更审计日志。</p>
+        {% else %}
+          <p>请为新人员指定唯一用户名、单个所属工作组、四档角色与符合复杂度要求的初始口令（不少于 8 位且含字母和数字）。</p>
+        {% endif %}
+      </div>
+      <form method="post" class="input-form input-form--stack">
+        {% csrf_token %}
+        {% if form.non_field_errors %}<div class="alert" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+        {% for field in form.visible_fields %}
+          <div class="field field-{{ field.name }}">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {% if field.name == 'password' %}
+              <div class="password">
+                {{ field }}
+                <button type="button" class="plain" hidden aria-label="显示口令" aria-controls="{{ field.id_for_label }}">
+                  {% include 'icon.html' with name="eye" %}{% include 'icon.html' with name="hide" %}
+                </button>
+              </div>
+            {% else %}
+              {{ field }}
+            {% endif %}
+            {{ field.errors }}
+          </div>
+        {% endfor %}
+        <div class="actions">
+          <a class="button secondary" href="{% url 'org-workspace' %}">取消</a>
+          <button type="submit">{{ submit_label }}</button>
+        </div>
+      </form>
+    </section>
+  </div>
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}重命名工作组{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'org/org.css' %}">{% endblock %}
+{% block content %}
+  <div class="form-page">
+    <a class="back" href="{% url 'org-workspace' %}">{% include 'icon.html' with name="arrow" %}返回组织管理</a>
+    <section class="panel">
+      <div class="form-intro">
+        <h1>重命名工作组</h1>
+        <p>原名称：{{ group.name }}。修改后该工作组下全部成员的归属关系自动保持。</p>
+      </div>
+      <form method="post" class="input-form input-form--stack">
+        {% csrf_token %}
+        {% if form.non_field_errors %}<div class="alert" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+        {% for field in form.visible_fields %}
+          <div class="field field-{{ field.name }}">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {{ field.errors }}
+          </div>
+        {% endfor %}
+        <div class="actions">
+          <a class="button secondary" href="{% url 'org-workspace' %}">取消</a>
+          <button type="submit">保存名称</button>
+        </div>
+      </form>
+    </section>
+  </div>
+{% endblock %}

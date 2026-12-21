@@ -24,6 +24,8 @@ INSTALLED_APPS = [
     "matches",
     "notice",
     "leave",
+    "sports",
+    "assistant",
 ]
 
 MIDDLEWARE = [
@@ -87,3 +89,9 @@ STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 AUTH_USER_MODEL = "org.User"
 LOGIN_URL = "login"
+
+AI_API_KEY = os.environ.get("AI_API_KEY", "").strip()
+AI_API_BASE = os.environ.get("AI_API_BASE", "https://api.deepseek.com").strip()
+AI_MODEL = os.environ.get("AI_MODEL", "deepseek-chat").strip()
+AI_TIMEOUT_SECONDS = int(os.environ.get("AI_TIMEOUT_SECONDS", "12"))
+AI_RATE_LIMIT_PER_MINUTE = int(os.environ.get("AI_RATE_LIMIT_PER_MINUTE", "10"))

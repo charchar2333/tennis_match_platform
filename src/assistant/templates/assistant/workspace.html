@@ -1,0 +1,101 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}AI 校园体育助手{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'assistant/assistant.css' %}">{% endblock %}
+{% block scripts %}<script defer src="{% static 'assistant/assistant.js' %}"></script>{% endblock %}
+{% block content %}
+  <section class="hero">
+    <p class="eyebrow">校园体育赛事平台</p>
+    <h1>AI 赛事助手</h1>
+    <div class="ai-status-bar">
+      <span class="ai-pill ai-pill--hero">{% include 'icon.html' with name="shield" %}{{ scope_label }}</span>
+      <span class="ai-pill ai-pill--hero">{% include 'icon.html' with name="sparkles" %}{% if live_llm_ready %}在线助手可用{% else %}本地助手{% endif %}</span>
+      <span class="ai-pill ai-pill--hero">只回答问题，不会修改赛程</span>
+    </div>
+  </section>
+
+  <div class="ai-grid">
+    <section class="panel ai-panel" aria-labelledby="chat-heading">
+      <div class="row">
+        <h2 id="chat-heading">{% include 'icon.html' with name="sparkles" %}向 AI 助手提问</h2>
+        <small>支持 1–500 字中文或英文提问</small>
+      </div>
+
+      <div>
+        <small>常用问题</small>
+        <div class="quick-prompts">
+          {% for prompt in quick_prompts %}
+            <button type="button" class="quick-prompt-btn" data-prompt="{{ prompt }}">{{ prompt }}</button>
+          {% endfor %}
+        </div>
+      </div>
+
+      {% if blocked_banner %}
+        <div class="guardrail-block" role="alert">
+          <strong>{% include 'icon.html' with name="shield" %}安全护栏已阻断本次请求（HTTP 400）</strong>
+          <p>{{ blocked_banner }}</p>
+          <small>本次请求已记录，未发送给外部服务。</small>
+        </div>
+      {% endif %}
+
+      {% if error %}
+        <div class="alert" role="alert">{{ error }}</div>
+      {% endif %}
+
+      <form method="post" class="ai-chat-form">
+        {% csrf_token %}
+        <div class="field">
+          <label for="{{ form.question.id_for_label }}">{{ form.question.label }}</label>
+          {{ form.question }}
+          {{ form.question.errors }}
+        </div>
+        <div class="actions">
+          <small>请假咨询在本机处理。其他问题可能由在线助手回答，请勿输入隐私信息。</small>
+          <button type="submit">{% include 'icon.html' with name="sparkles" %}发送提问</button>
+        </div>
+      </form>
+
+      {% if result %}
+        <article class="ai-answer-box" aria-label="本次 AI 回复">
+          <div class="row">
+            <strong>AI 助手回复</strong>
+            <span class="ai-pill">{% if result.engine_mode == "live_llm" %}在线回答{% else %}本地回答{% endif %}</span>
+          </div>
+          <p class="ai-answer-text">{{ result.answer }}</p>
+
+          <details class="trace-card">
+            <summary>安全工作流执行轨迹</summary>
+            <p>仅查询当前身份可见的内容。{{ result.scope_label }}</p>
+            {% for label in result.tool_badges %}<span class="badge">{{ label }}</span>{% endfor %}
+          </details>
+        </article>
+      {% endif %}
+    </section>
+
+    <aside class="panel ai-panel" aria-labelledby="history-heading">
+      <div class="row">
+        <h2 id="history-heading">{% include 'icon.html' with name="shield" %}最近提问</h2>
+        <small>仅本人可见</small>
+      </div>
+      {% if history %}
+        <div class="history-list">
+          {% for item in history %}
+            <article class="history-item">
+              <div class="row">
+                <span class="history-item__q">{{ item.prompt_preview }}</span>
+                <small>{{ item.created_at|date:"m-d H:i" }}</small>
+              </div>
+              {% if item.blocked_reason %}
+                <span class="ai-pill ai-pill--danger">已拦截：{{ item.blocked_reason }}</span>
+              {% else %}
+                <p class="history-item__a">{{ item.response_text|truncatechars:180 }}</p>
+              {% endif %}
+            </article>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="empty">选择常用问题，或直接输入想了解的内容。</p>
+      {% endif %}
+    </aside>
+  </div>
+{% endblock %}
