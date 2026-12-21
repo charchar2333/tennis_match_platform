@@ -1,90 +1,61 @@
 @startuml misuse-case
-title 校内网球赛事管理平台滥用用例图
 skinparam shadowing false
 skinparam defaultFontName Microsoft YaHei
-skinparam dpi 130
-skinparam nodesep 30
-skinparam ranksep 36
-skinparam usecase {
-  BackgroundColor #F7F4EA
-  BorderColor #5C5346
-}
-skinparam usecase<<misuse>> {
-  BackgroundColor #F8D7DA
-  BorderColor #842029
-}
-skinparam actor {
-  BorderColor #842029
-}
-skinparam rectangle {
-  BackgroundColor #FFFcf7
-  BorderColor #5C5346
-}
-skinparam note {
-  BackgroundColor #FFF8DC
-  BorderColor #8A7340
-}
+skinparam defaultFontSize 15
+skinparam dpi 135
+skinparam ArrowColor #526F69
+skinparam ArrowFontColor #314F4A
+skinparam actorBorderColor #164F43
+skinparam usecaseBackgroundColor #EDF7F0
+skinparam usecaseBorderColor #26735E
+skinparam usecaseFontColor #143D35
+skinparam rectangleBorderColor #578B7D
+skinparam rectangleFontColor #164F43
+skinparam nodesep 18
+skinparam ranksep 40
 left to right direction
-
-actor "恶意用户" as Attacker
-
-rectangle "校内网球赛事管理平台" {
-  usecase "M1 暴力破解口令" as M1 <<misuse>>
-  usecase "M2 越权读取他人\n请假单或报名记录" as M2 <<misuse>>
-  usecase "M3 在公告中注入脚本" as M3 <<misuse>>
-  usecase "M4 普通角色直接调用\n角色分配或审计查询" as M4 <<misuse>>
-
-  M1 -[hidden]down- M2
-  M2 -[hidden]down- M3
-  M3 -[hidden]down- M4
-
-  usecase "登录/登出" as UC01
-  usecase "申请请假\n（查看本人请假）" as UC15
-  usecase "查看报名记录\n（查看本人报名）" as UC10
-  usecase "发布、编辑\n和撤回公告" as UC06
-  usecase "分配角色" as UC04
-  usecase "查看审计日志" as UC05
-
-  UC01 -[hidden]down- UC15
-  UC15 -[hidden]down- UC10
-  UC10 -[hidden]down- UC06
-  UC06 -[hidden]down- UC04
-  UC04 -[hidden]down- UC05
+skinparam usecase {
+  BackgroundColor<<misuse>> #FFF0E6
+  BorderColor<<misuse>> #AA5432
 }
-
-Attacker -- M1
-Attacker -- M2
-Attacker -- M3
-Attacker -- M4
-
-M1 ..> UC01 : <<threatens>>
-M2 ..> UC15 : <<threatens>>
-M2 ..> UC10 : <<threatens>>
-M3 ..> UC06 : <<threatens>>
-M4 ..> UC04 : <<threatens>>
-M4 ..> UC05 : <<threatens>>
-
-note right of M1
-  对策（SEC-REQ-01）：
-  同一账号连续登录失败 5 次，
-  锁定 10 分钟，并记录失败事件与来源 IP。
-end note
-
-note right of M2
-  对策（SEC-REQ-02）：
-  服务端按当前用户过滤，
-  未命中返回 404。
-end note
-
-note right of M3
-  对策（SEC-REQ-03）：
-  模板自动转义，并启用 CSP。
-end note
-
-note right of M4
-  对策（SEC-REQ-06）：
-  服务端校验角色，
-  不信任请求参数里的身份。
-end note
-
+skinparam noteBackgroundColor #FCF9EA
+skinparam noteBorderColor #B8A36B
+actor "越界操作者" as Actor
+rectangle "网球社赛事平台  ·  受保护的业务" {
+  usecase "M1  反复猜测口令" as M1 <<misuse>>
+  usecase "UC-01 登录与退出" as N1
+  M1 ..> N1 : <<threatens>>
+  note right of N1 : SEC-REQ-01 / SEC-REQ-10\n连续失败 5 次锁定 10 分钟\n失败提示不区分账号与口令错误
+  usecase "M2  读取他人的报名或请假" as M2 <<misuse>>
+  usecase "UC-10 本人报名\nUC-15 本人请假" as N2
+  M2 ..> N2 : <<threatens>>
+  note right of N2 : SEC-REQ-02\n按当前身份限定记录范围\n越界对象返回 404
+  usecase "M3  向公告写入脚本" as M3 <<misuse>>
+  usecase "UC-06 管理赛事公告\nUC-07 查看已发布公告" as N3
+  M3 ..> N3 : <<threatens>>
+  note right of N3 : SEC-REQ-03\n对正文转义并限制脚本来源
+  usecase "M4  冒用管理身份" as M4 <<misuse>>
+  usecase "UC-04 分配角色\nUC-05 查询操作记录" as N4
+  M4 ..> N4 : <<threatens>>
+  note right of N4 : SEC-REQ-06\n服务端核验角色与工作组
+  usecase "M5  用旧建议覆盖新赛程" as M5 <<misuse>>
+  usecase "UC-19 排赛草案\nUC-20 调赛建议" as N5
+  M5 ..> N5 : <<threatens>>
+  note right of N5 : SEC-REQ-12 / SEC-REQ-13\n重新核对场次和请假状态\n过期或冲突的方案不生效
+  usecase "M6  借助手索要隐私或代提交" as M6 <<misuse>>
+  usecase "UC-18 咨询网球赛事助手" as N6
+  M6 ..> N6 : <<threatens>>
+  note right of N6 : SEC-REQ-14 / SEC-REQ-15\n限制可见数据与可用动作\n请假咨询留在本地
+  usecase "M7  在确认后偷换比分" as M7 <<misuse>>
+  usecase "UC-13 登记并发布赛果" as N7
+  M7 ..> N7 : <<threatens>>
+  note right of N7 : SEC-REQ-16\n核对完整赛果版本\n内容变化时要求重新确认
+}
+Actor -- M1
+Actor -- M2
+Actor -- M3
+Actor -- M4
+Actor -- M5
+Actor -- M6
+Actor -- M7
 @enduml
