@@ -24,6 +24,8 @@ INSTALLED_APPS = [
     "matches",
     "notice",
     "leave",
+    "guide",
+    "assistant",
 ]
 
 MIDDLEWARE = [

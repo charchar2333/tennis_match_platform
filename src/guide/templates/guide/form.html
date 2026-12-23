@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+  <div class="form-page">
+    <a class="back" href="{% url 'guide-list' %}">{% include 'icon.html' with name="arrow" %}返回网球社指南</a>
+    <section class="panel">
+      <div class="form-intro">
+        <h1>{{ title }}</h1>
+        <p>公开资料须标明来源和核实日期。尚未向网球社确认的开放时间与联系人请勿勾选公开核实，系统将自动隐藏。</p>
+      </div>
+      <form method="post" class="input-form input-form--stack">
+        {% csrf_token %}
+        {% if form.non_field_errors %}<div class="alert" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+        {% for field in form.visible_fields %}
+          <div class="field field-{{ field.name }} {% if field.field.widget.input_type == 'checkbox' %}field--checkbox{% endif %}">
+            {% if field.field.widget.input_type == 'checkbox' %}
+              <label class="checkbox-label" for="{{ field.id_for_label }}">{{ field }} {{ field.label }}</label>
+            {% else %}
+              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+            {% endif %}
+            {{ field.errors }}
+          </div>
+        {% endfor %}
+        <div class="actions">
+          <a class="button secondary" href="{% if entry %}{% url 'guide-detail' entry.pk %}{% else %}{% url 'guide-list' %}{% endif %}">取消</a>
+          <button type="submit">保存指南资料</button>
+        </div>
+      </form>
+    </section>
+  </div>
+{% endblock %}

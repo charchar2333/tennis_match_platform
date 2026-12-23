@@ -2,31 +2,106 @@
 {% block title %}首页{% endblock %}
 {% block content %}
   <section class="hero {% if not user.is_authenticated %}hero--welcome{% else %}hero--home{% endif %}">
-    <p class="eyebrow">Campus Tennis</p>
-    <h1>校内网球{% if not user.is_authenticated %}<br>{% endif %}赛事管理平台</h1>
+    <p class="eyebrow">Campus Tennis Club</p>
+    <h1>校网球社{% if not user.is_authenticated %}<br>{% endif %}单打赛事管理平台</h1>
     <div class="actions">
       {% if user.is_authenticated %}
         <a class="button" href="{% url 'tournament-list' %}">进入赛事中心 {% include 'icon.html' with name="arrow" %}</a>
         {% if can_manage %}
-          <a class="button outline" href="{% url 'tournament-create' %}">创建赛事</a>
+          <a class="button outline" href="{% url 'tournament-create' %}">创建单打赛事</a>
+          <a class="button outline" href="{% url 'notice-create' %}">发布赛事公告</a>
+          <a class="button outline" href="{% url 'guide-list' %}">维护社团指南</a>
         {% elif user.role == 'player' %}
           <a class="button outline" href="{% url 'my-registrations' %}">我的报名</a>
+          <a class="button outline" href="{% url 'leave-workspace' %}">我的请假</a>
         {% elif user.role == 'referee' %}
+          <a class="button outline" href="{% url 'my-fixtures' %}">我的执裁</a>
           <a class="button outline" href="{% url 'tournament-list' %}?status=vacant">可认领场次</a>
+          <a class="button outline" href="{% url 'leave-workspace' %}">我的请假</a>
         {% endif %}
+        <a class="button outline" href="{% url 'assistant-workspace' %}">{% include 'icon.html' with name="sparkle" %}咨询赛事助手</a>
       {% else %}
         <a class="button" href="{% url 'login' %}">登录平台 {% include 'icon.html' with name="arrow" %}</a>
       {% endif %}
     </div>
   </section>
+
   {% if user.is_authenticated %}
-    <div class="heading"><h2>最近新增</h2><a class="link" href="{% url 'tournament-list' %}">全部赛事 {% include 'icon.html' with name="arrow" %}</a></div>
+    <div class="heading">
+      <h2>网球单打赛事</h2>
+      <a class="link" href="{% url 'tournament-list' %}">全部赛事 {% include 'icon.html' with name="arrow" %}</a>
+    </div>
     {% include 'matches/cards.html' %}
+
+    <div class="home-grid">
+      <section class="panel board" aria-labelledby="home-calendar-heading">
+        <div class="board-heading">
+          <h2 id="home-calendar-heading">{% include 'icon.html' with name="calendar" %}近期网球赛历</h2>
+          <a class="link" href="{% url 'tournament-list' %}">赛事中心</a>
+        </div>
+        {% for fixture in upcoming_fixtures %}
+          <article class="fixture">
+            <div>
+              <div class="meta">
+                <span class="number">#{{ fixture.pk }}</span>
+                <span>{{ fixture.scheduled_at|date:"Y-m-d H:i" }}</span>
+                <span>· {{ fixture.court|default:"场地待定" }}</span>
+              </div>
+              <h3><a class="link" href="{% url 'tournament-detail' fixture.tournament_id %}#schedule">{{ fixture.player_a }} 对 {{ fixture.player_b }}</a></h3>
+              <p class="meta">{{ fixture.tournament.name }} · 主裁 {{ fixture.referee|default:"空缺待认领" }}</p>
+            </div>
+          </article>
+        {% empty %}
+          <p class="empty">近期暂无待开赛的已发布单打场次。</p>
+        {% endfor %}
+      </section>
+
+      <section class="panel board" aria-labelledby="home-notice-heading">
+        <div class="board-heading">
+          <h2 id="home-notice-heading">{% include 'icon.html' with name="bell" %}最新赛事公告</h2>
+          <a class="link" href="{% url 'notice-list' %}">全部公告</a>
+        </div>
+        {% for item in notices %}
+          <article class="fixture">
+            <div>
+              <div class="meta">
+                {% if item.tournament %}<span>{{ item.tournament.name }}</span>{% else %}<span>网球社通知</span>{% endif %}
+                <span>· {{ item.published_at|default:item.updated_at|date:"Y-m-d H:i" }}</span>
+              </div>
+              <h3><a class="link" href="{% url 'notice-detail' item.pk %}">{{ item.title }}</a></h3>
+            </div>
+          </article>
+        {% empty %}
+          <p class="empty">暂无通知。</p>
+        {% endfor %}
+      </section>
+    </div>
+
+    <div class="heading">
+      <h2>网球社指南</h2>
+      <a class="link" href="{% url 'guide-list' %}">查阅完整指南 {% include 'icon.html' with name="arrow" %}</a>
+    </div>
+    <div class="cards">
+      {% for entry in guides %}
+        <article class="panel guide-card">
+          <div class="row">
+            <span class="badge open">{{ entry.get_category_display }}</span>
+            {% if entry.verified_date %}<small>核实于 {{ entry.verified_date|date:"Y-m-d" }}</small>{% endif %}
+          </div>
+          <h3><a class="link" href="{% url 'guide-detail' entry.pk %}">{{ entry.title }}</a></h3>
+          <div class="prose prose--clamp">{{ entry.content }}</div>
+        </article>
+      {% empty %}
+        <div class="empty panel">
+          <p>暂无已核实公开的网球社指南资料。</p>
+        </div>
+      {% endfor %}
+    </div>
   {% else %}
     <section class="features" aria-label="平台功能">
-      <div>{% include 'icon.html' with name="racket" %}<h2>选手参赛</h2><p>在线报名，查看个人赛程与排名</p></div>
-      <div>{% include 'icon.html' with name="court" %}<h2>裁判执裁</h2><p>认领开放场次，查询执裁安排</p></div>
-      <div>{% include 'icon.html' with name="cup" %}<h2>赛事管理</h2><p>创建赛事，编排对阵并发布赛果</p></div>
+      <div>{% include 'icon.html' with name="racket" %}<h2>单打参赛</h2><p>在线报名校网球社赛事，查看本人赛程、比分与积分排名</p></div>
+      <div>{% include 'icon.html' with name="court" %}<h2>裁判执裁</h2><p>认领主裁空缺场次，查询个人执裁安排与请假进度</p></div>
+      <div>{% include 'icon.html' with name="cup" %}<h2>社团办赛</h2><p>编排单打赛程与调赛建议，发布赛事公告及已核实社团指南</p></div>
     </section>
   {% endif %}
 {% endblock %}

@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}赛事管理{% endblock %} · 校内网球</title>
+  <title>{% block title %}赛事管理{% endblock %} · 校网球社</title>
   <link rel="icon" href="{% static 'matches/ball.svg' %}" type="image/svg+xml">
   <link rel="stylesheet" href="{% static 'matches/platform.css' %}">
   {% block styles %}{% endblock %}
@@ -14,14 +14,17 @@
   {% with route=request.resolver_match.url_name %}
   <header class="site-header">
     <nav class="shell" aria-label="主导航">
-      <a class="brand" href="{% url 'home' %}"><img src="{% static 'matches/ball.svg' %}" width="34" height="34" alt="">校内网球</a>
+      <a class="brand" href="{% url 'home' %}"><img src="{% static 'matches/ball.svg' %}" width="34" height="34" alt="">校网球社</a>
       {% if user.is_authenticated %}
         <div class="nav-links">
           <a href="{% url 'home' %}" {% if route == 'home' %}aria-current="page"{% endif %}>首页</a>
-          <a href="{% url 'tournament-list' %}" {% if route != 'home' and route != 'my-registrations' and route != 'my-fixtures' and route != 'audit-log' and route != 'password-change' %}aria-current="location"{% endif %}>赛事中心</a>
+          <a href="{% url 'tournament-list' %}" {% if route == 'tournament-list' or route == 'tournament-detail' or route == 'tournament-create' or route == 'tournament-registrations' or route == 'fixture-create' or route == 'fixture-edit' or route == 'result-record' %}aria-current="location"{% endif %}>赛事中心</a>
+          <a href="{% url 'notice-list' %}" {% if route == 'notice-list' or route == 'notice-detail' or route == 'notice-create' or route == 'notice-edit' %}aria-current="location"{% endif %}>赛事公告</a>
+          <a href="{% url 'guide-list' %}" {% if route == 'guide-list' or route == 'guide-detail' or route == 'guide-create' or route == 'guide-edit' %}aria-current="location"{% endif %}>社团指南</a>
+          <a href="{% url 'assistant-workspace' %}" {% if route == 'assistant-workspace' or route == 'assistant-schedule-workflow' or route == 'assistant-reassignment-workflow' %}aria-current="location"{% endif %}>赛事助手</a>
           {% if user.role == 'player' %}<a href="{% url 'my-registrations' %}" {% if route == 'my-registrations' %}aria-current="page"{% endif %}>我的报名</a>{% endif %}
           {% if user.role == 'referee' %}<a href="{% url 'my-fixtures' %}" {% if route == 'my-fixtures' %}aria-current="page"{% endif %}>我的执裁</a>{% endif %}
-          {% if user.role != 'staff' %}<a href="{% url 'leave-workspace' %}">请假管理</a>{% endif %}
+          {% if user.role != 'staff' %}<a href="{% url 'leave-workspace' %}" {% if route == 'leave-workspace' %}aria-current="page"{% endif %}>请假管理</a>{% endif %}
           {% if user.role == 'manager' %}<a href="{% url 'audit-log' %}" {% if route == 'audit-log' %}aria-current="page"{% endif %}>审计日志</a>{% endif %}
         </div>
         <div class="account">

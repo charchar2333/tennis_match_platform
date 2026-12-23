@@ -1,0 +1,74 @@
+{% extends 'base.html' %}
+{% block title %}网球社指南{% endblock %}
+{% block content %}
+  {% if return_event %}
+    <a class="back" href="{% url 'tournament-detail' return_event.pk %}">{% include 'icon.html' with name="arrow" %}返回 {{ return_event.name }}</a>
+  {% endif %}
+  <section class="hero">
+    <p class="eyebrow">Tennis Club Guide</p>
+    <h1>校网球社单打指南</h1>
+    <div class="actions">
+      {% if can_manage %}
+        <a class="button" href="{% url 'guide-create' %}">{% include 'icon.html' with name="plus" %}新增指南资料</a>
+      {% endif %}
+      <a class="button outline" href="{% url 'tournament-list' %}">返回赛事中心</a>
+      <a class="button outline" href="{% url 'notice-list' %}">查看赛事公告</a>
+    </div>
+  </section>
+
+  <p class="panel notice-callout">
+    {% include 'icon.html' with name="book" %}
+    <span>提示：本页展示经网球社核实的公开资料。通用网球单打规则如与当场通知有差异，请以对应赛事详情页的本赛事规程与赛事公告为准；查阅场地说明不产生球场预订，阅读指南不替代赛事报名。</span>
+  </p>
+
+  <div class="heading toolbar">
+    <nav aria-label="按指南栏目筛选" class="filters">
+      <a href="{% url 'guide-list' %}" {% if not selected_category %}aria-current="true"{% endif %}>全部栏目</a>
+      {% for key, label in categories %}
+        <a href="?category={{ key }}" {% if selected_category == key %}aria-current="true"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+  </div>
+
+  <div class="cards">
+    {% for entry in entries %}
+      <article class="panel guide-card">
+        <div class="row">
+          <span class="badge open">{{ entry.get_category_display }}</span>
+          {% if not entry.is_verified %}
+            <span class="badge draft">待核实（仅工作人员可见）</span>
+          {% endif %}
+        </div>
+        <h2><a class="link" href="{% url 'guide-detail' entry.pk %}">{{ entry.title }}</a></h2>
+        <div class="prose prose--clamp">{{ entry.content }}</div>
+        {% if entry.public_open_hours %}
+          <p class="meta">开放时间：{{ entry.public_open_hours }}</p>
+        {% endif %}
+        {% if entry.public_contact_info %}
+          <p class="meta">联系人：{{ entry.public_contact_info }}</p>
+        {% endif %}
+        <div class="event-bottom">
+          <div class="meta">
+            {% if entry.source_note %}<span>来源：{{ entry.source_note }}</span>{% endif %}
+            {% if entry.verified_date %}<span>· 核实日期：{{ entry.verified_date|date:"Y-m-d" }}</span>{% endif %}
+          </div>
+          <div class="actions">
+            <a class="link" href="{% url 'guide-detail' entry.pk %}">阅读全文 {% include 'icon.html' with name="arrow" %}</a>
+            {% if can_manage %}
+              <a class="link" href="{% url 'guide-edit' entry.pk %}">维护</a>
+            {% endif %}
+          </div>
+        </div>
+      </article>
+    {% empty %}
+      <div class="empty panel">
+        {% include 'icon.html' with name="book" %}
+        <h2>暂无已核实的指南资料</h2>
+        <p>网球社核实社团介绍、单打规则、场地使用或装备说明后将在此展示。</p>
+        {% if can_manage %}
+          <a href="{% url 'guide-create' %}">录入第一条网球社指南</a>
+        {% endif %}
+      </div>
+    {% endfor %}
+  </div>
+{% endblock %}

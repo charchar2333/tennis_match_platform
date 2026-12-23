@@ -9,5 +9,8 @@ urlpatterns = [
     path("org/", include("org.urls")),
     path("audit/", include("audit.urls")),
     path("leave/", include("leave.urls")),
+    path("notices/", include("notice.urls")),
+    path("guide/", include("guide.urls")),
+    path("assistant/", include("assistant.urls")),
     path("matches/", include("matches.urls")),
 ]

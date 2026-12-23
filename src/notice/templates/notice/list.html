@@ -1,0 +1,65 @@
+{% extends 'base.html' %}
+{% block title %}赛事公告{% endblock %}
+{% block content %}
+  <section class="hero">
+    <p class="eyebrow">Club Notices</p>
+    <h1>网球社赛事公告</h1>
+    {% if can_manage %}
+      <a class="button" href="{% url 'notice-create' %}">{% include 'icon.html' with name="plus" %}发布公告</a>
+    {% endif %}
+  </section>
+
+  {% if can_manage %}
+    <div class="heading toolbar">
+      <nav aria-label="按公告状态筛选" class="filters">
+        <a href="?status=all" {% if status_filter == 'all' %}aria-current="true"{% endif %}>全部</a>
+        <a href="?status=published" {% if status_filter == 'published' %}aria-current="true"{% endif %}>已发布</a>
+        <a href="?status=withdrawn" {% if status_filter == 'withdrawn' %}aria-current="true"{% endif %}>已撤回</a>
+      </nav>
+    </div>
+  {% endif %}
+
+  <section class="panel board" aria-label="公告列表">
+    <div class="board-heading">
+      <h2>{% include 'icon.html' with name="bell" %}通知列表</h2>
+      <small>共 {{ announcements|length }} 条</small>
+    </div>
+    {% for item in announcements %}
+      <article class="fixture">
+        <div>
+          <div class="meta">
+            {% if item.status == 'published' %}
+              <span class="badge open">已发布</span>
+            {% else %}
+              <span class="badge draft">已撤回</span>
+            {% endif %}
+            {% if item.tournament %}
+              <span>· 关联赛事：{{ item.tournament.name }}</span>
+            {% else %}
+              <span>· 网球社通用通知</span>
+            {% endif %}
+            <span>· 发布人 {{ item.author.username }}</span>
+            <span>· {{ item.published_at|default:item.updated_at|date:"Y-m-d H:i" }}</span>
+          </div>
+          <h3><a class="link" href="{% url 'notice-detail' item.pk %}">{{ item.title }}</a></h3>
+        </div>
+        <div class="actions">
+          <a class="button secondary" href="{% url 'notice-detail' item.pk %}">查看详情</a>
+          {% if can_manage and item.status == 'published' %}
+            <a class="link" href="{% url 'notice-edit' item.pk %}">编辑</a>
+            <form method="post" action="{% url 'notice-withdraw' item.pk %}">
+              {% csrf_token %}
+              <input type="hidden" name="return_to" value="list">
+              <button class="secondary">撤回</button>
+            </form>
+          {% endif %}
+        </div>
+      </article>
+    {% empty %}
+      <div class="empty">
+        <h3>暂无通知</h3>
+        <p>目前没有可显示的赛事公告。</p>
+      </div>
+    {% endfor %}
+  </section>
+{% endblock %}

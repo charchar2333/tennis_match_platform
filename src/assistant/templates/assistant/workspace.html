@@ -1,0 +1,95 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}网球赛事助手{% endblock %}
+{% block content %}
+  <script defer src="{% static 'assistant/assistant.js' %}"></script>
+  <section class="hero">
+    <p class="eyebrow">Tennis Assistant</p>
+    <h1>校网球社赛事助手</h1>
+    <div class="meta hero-note">
+      {% if live_llm_ready %}
+        <span class="badge open">公开网球问答在线增强已开启 · 个人与请假数据仅本地处理</span>
+      {% else %}
+        <span class="badge">本地安全查询模式（在线问答未开启，所有办赛与查询正常可用）</span>
+      {% endif %}
+    </div>
+  </section>
+
+  {% if blocked_banner %}
+    <div class="alert" role="alert">{{ blocked_banner }}</div>
+  {% endif %}
+  {% if error %}
+    <div class="alert" role="alert">{{ error }}</div>
+  {% endif %}
+
+  <section class="panel doc-card">
+    <div class="board-heading">
+      <h2>{% include 'icon.html' with name="sparkle" %}提问与本地辅助</h2>
+      <small>当前身份：{{ user.username }}（{{ user.get_role_display }}）· 限 1–500 字</small>
+    </div>
+    <div class="prompt-chips" aria-label="常用提问示例">
+      {% for prompt in quick_prompts %}
+        <button type="button" class="button secondary chip-btn" data-quick-prompt="{{ prompt }}">{{ prompt }}</button>
+      {% endfor %}
+    </div>
+    <form method="post" class="input-form input-form--stack">
+      {% csrf_token %}
+      <div class="field field-question">
+        <label for="{{ form.question.id_for_label }}">{{ form.question.label }}</label>
+        {{ form.question }}
+        {{ form.question.errors }}
+      </div>
+      <div class="actions">
+        <button type="submit">发送咨询</button>
+      </div>
+    </form>
+  </section>
+
+  {% if result %}
+    <section class="panel doc-card" aria-labelledby="assistant-answer-heading">
+      <header class="doc-header">
+        <div class="row">
+          <h2 id="assistant-answer-heading">助手答复</h2>
+          <span class="badge open">{{ result.mode_label }}</span>
+        </div>
+        {% if result.tool_badges %}
+          <div class="meta">
+            数据范围：{% for badge in result.tool_badges %}<span>{{ badge }}{% if not forloop.last %} · {% endif %}</span>{% endfor %}
+          </div>
+        {% endif %}
+      </header>
+      <div class="doc-body prose">{{ result.answer }}</div>
+      {% if result.verify_links %}
+        <footer class="doc-footer actions" aria-label="返回对应页面核对">
+          <span class="meta">返回对应页面核对：</span>
+          {% for link in result.verify_links %}
+            <a class="button secondary" href="{{ link.url }}">{{ link.label }}</a>
+          {% endfor %}
+        </footer>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  <section class="panel board" aria-labelledby="assistant-history-heading">
+    <div class="board-heading">
+      <h2 id="assistant-history-heading">本人近期咨询记录</h2>
+      <small>请假私人内容不写入问答历史</small>
+    </div>
+    {% for log in recent_logs %}
+      <article class="fixture">
+        <div>
+          <div class="meta">
+            <span class="badge">{{ log.engine_mode }}</span>
+            <span>{{ log.created_at|date:"Y-m-d H:i:s" }}</span>
+          </div>
+          <h3>{{ log.prompt_preview }}</h3>
+          {% if log.response_text %}
+            <div class="prose prose--clamp">{{ log.response_text }}</div>
+          {% endif %}
+        </div>
+      </article>
+    {% empty %}
+      <p class="empty">暂无咨询记录。</p>
+    {% endfor %}
+  </section>
+{% endblock %}

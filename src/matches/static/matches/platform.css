@@ -262,11 +262,11 @@ th:first-child { width: 22%; }
 .form-intro p:not(.warning) { color: var(--muted); font-size: .95rem; }
 .form-intro h1, .form-intro .pair { margin-bottom: .65rem; }
 .input-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.45rem; }
-.input-form > :not(.field), .field-name, .field-event_type, .field-referee { grid-column: 1 / -1; }
+.input-form > :not(.field), .field-name, .field-format_note, .field-score_summary, .field-courts_text, .field-assign_referees, .field-event_type, .field-referee { grid-column: 1 / -1; }
 .input-form .actions, dialog .actions { justify-content: flex-end; margin-top: .75rem; }
 label { display: block; font-weight: 600; }
 .field label { margin-bottom: .5rem; }
-input:not([type="checkbox"]), select {
+input:not([type="checkbox"]):not([type="radio"]), select, textarea {
   font: inherit;
   border: 1px solid #bccfc4;
   background-color: #fff;
@@ -450,4 +450,89 @@ dialog::backdrop { background: #081f1aa6; }
   .hero--detail .button { padding-inline: .6rem; }
   #results th, #results td { padding-inline: .35rem; font-size: .8rem; }
   #results th:first-child { width: 15%; }
+}
+
+/* Tennis Club Notices, Guide, Assistant & Mobile Enhancements */
+textarea { resize: vertical; line-height: 1.55; }
+.nav-links { flex-wrap: wrap; }
+.hero-note { color: #e9f5ee; font-size: .95rem; max-width: 52rem; }
+.format-note { color: var(--muted); font-size: .9rem; margin-bottom: .85rem; }
+.prose { white-space: pre-wrap; line-height: 1.72; color: #1b3a31; }
+.prose--clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: .92rem;
+  color: var(--muted);
+}
+.doc-card { margin-top: 1.3rem; overflow: hidden; }
+.doc-header, .doc-body, .doc-footer, .doc-meta-box { padding: 1.25rem 1.55rem; }
+.doc-header { border-bottom: 1px solid var(--border); display: grid; gap: .6rem; }
+.doc-footer { border-top: 1px solid var(--border); background: #f8fbf9; }
+.doc-meta-box { margin: 0 1.55rem 1rem; padding: .9rem 1.1rem; border-radius: .75rem; background: #f3f8f4; border: 1px solid var(--border); font-size: .92rem; }
+.doc-disclaimer { padding: 0 1.55rem 1.25rem; color: var(--muted); font-size: .88rem; }
+.notice-callout {
+  margin-top: 1.2rem;
+  padding: 1rem 1.25rem;
+  display: flex;
+  align-items: flex-start;
+  gap: .75rem;
+  font-size: .92rem;
+  color: #23493d;
+  background: #f5faf5;
+}
+.guide-card {
+  padding: 1.35rem 1.45rem;
+  display: flex;
+  flex-direction: column;
+  gap: .75rem;
+}
+.prompt-chips {
+  padding: 0 1.55rem .5rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .55rem;
+}
+.chip-btn {
+  min-height: 2.2rem;
+  padding: .35rem .8rem;
+  font-size: .85rem;
+  font-weight: 500;
+  text-align: left;
+}
+.checkbox-label, .checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: .7rem;
+  cursor: pointer;
+}
+.checkbox-label input, .checkbox-row input {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin-top: .25rem;
+  accent-color: var(--green);
+  flex: none;
+}
+.diff-line {
+  margin-top: .45rem;
+  color: #0e5f44;
+  font-size: .9rem;
+  font-weight: 600;
+}
+.home-grid {
+  margin-top: 1.4rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.3rem;
+}
+@media (max-width: 52rem) {
+  .home-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 40rem) {
+  .nav-links { row-gap: .2rem; column-gap: .75rem; justify-content: flex-start; }
+  .nav-links a { min-height: 2.35rem; font-size: .86rem; }
+  .doc-header, .doc-body, .doc-footer, .prompt-chips { padding-inline: 1rem; }
+  .doc-meta-box { margin-inline: 1rem; }
+  .doc-disclaimer { padding-inline: 1rem; }
 }
