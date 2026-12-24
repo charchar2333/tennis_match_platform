@@ -13,8 +13,8 @@ from urllib import request as urllib_request
 from django.conf import settings
 
 ANTHROPIC_VERSION = "2023-06-01"
-DEFAULT_TIMEOUT_SECONDS = 20
-MIN_ANTHROPIC_MAX_TOKENS = 1024
+DEFAULT_TIMEOUT_SECONDS = 25
+MIN_ANTHROPIC_MAX_TOKENS = 2048
 
 
 class LLMGatewayError(Exception):
