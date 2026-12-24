@@ -89,3 +89,4 @@ STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 AUTH_USER_MODEL = "org.User"
 LOGIN_URL = "login"
+AI_ONLINE_ENABLED = os.environ.get("AI_ONLINE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}

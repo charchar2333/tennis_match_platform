@@ -404,3 +404,69 @@ class TennisAssistantDeveloperTests(TestCase):
         replacement.refresh_from_db()
         self.assertEqual(first.status, AIWorkflowDraft.Status.DISCARDED)
         self.assertEqual(replacement.status, AIWorkflowDraft.Status.PENDING)
+
+    def test_anthropic_env_adapter_formats_request_parses_text_and_falls_back(self):
+        from urllib import error as urllib_error
+
+        env = {
+            "ANTHROPIC_BASE_URL": "https://api.example.invalid/apps/anthropic/",
+            "ANTHROPIC_AUTH_TOKEN": "test-dummy-token",
+            "ANTHROPIC_MODEL": "demo-model",
+        }
+        fake_response_body = json.dumps(
+            {
+                "content": [
+                    {"type": "thinking", "thinking": "内部思考不应输出"},
+                    {"type": "text", "text": "网球单打抢七通常先得 7 分且至少领先 2 分获胜。"},
+                ]
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+
+        class FakeResponse:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def read(self):
+                return fake_response_body
+
+        captured = {}
+
+        def fake_urlopen(req, timeout=0):
+            captured["url"] = req.full_url
+            captured["headers"] = {k.lower(): v for k, v in req.header_items()}
+            captured["body"] = json.loads(req.data.decode("utf-8"))
+            captured["timeout"] = timeout
+            return FakeResponse()
+
+        with patch.dict("os.environ", env, clear=False), override_settings(
+            AI_ONLINE_ENABLED=True, AI_PUBLIC_QA_HANDLER=None
+        ):
+            with patch("assistant.llm.urllib_request.urlopen", side_effect=fake_urlopen):
+                reply = ask_tennis_assistant(self.players[0], "网球单打抢七怎么算分？")
+                self.assertEqual(reply["engine_mode"], "online_llm")
+                self.assertIn("在线网球解答", reply["mode_label"])
+                self.assertIn("7 分", reply["answer"])
+                self.assertNotIn("内部思考", reply["answer"])
+                self.assertEqual(captured["url"], "https://api.example.invalid/apps/anthropic/v1/messages")
+                self.assertEqual(captured["headers"]["anthropic-version"], "2023-06-01")
+                self.assertEqual(captured["headers"]["x-api-key"], "test-dummy-token")
+                self.assertEqual(captured["headers"]["authorization"], "Bearer test-dummy-token")
+                self.assertIn("system", captured["body"])
+                self.assertTrue(all(m["role"] != "system" for m in captured["body"]["messages"]))
+                self.assertGreaterEqual(captured["body"]["max_tokens"], 1024)
+
+            AIAssistantLog.objects.filter(user=self.players[0]).delete()
+            with patch(
+                "assistant.llm.urllib_request.urlopen",
+                side_effect=urllib_error.URLError("network unreachable"),
+            ):
+                fallback = ask_tennis_assistant(self.players[0], "网球单打抢七怎么算分？")
+                self.assertEqual(fallback["engine_mode"], "local_fallback")
+                self.assertIn("本地结果", fallback["mode_label"])
+                self.assertIn("抢七", fallback["answer"])
