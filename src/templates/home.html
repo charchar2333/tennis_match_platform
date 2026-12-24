@@ -22,6 +22,7 @@
         <a class="button outline" href="{% url 'assistant-workspace' %}">{% include 'icon.html' with name="sparkle" %}咨询赛事助手</a>
       {% else %}
         <a class="button" href="{% url 'login' %}">登录平台 {% include 'icon.html' with name="arrow" %}</a>
+        <a class="button outline" href="{% url 'register' %}">注册选手账号</a>
       {% endif %}
     </div>
   </section>

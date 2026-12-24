@@ -5,7 +5,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from audit.forms import AuditLogFilter
-from audit.models import AuditLog
+from audit.models import ACTION_LABELS, AuditLog
 from org.permissions import require_manager
 
 
@@ -18,7 +18,9 @@ def audit_log_list(request):
     records = AuditLog.objects.all()
     actions = records.exclude(action="").order_by("action").values_list("action", flat=True).distinct()
     form = AuditLogFilter(request.GET)
-    form.fields["action"].choices = [("", "全部操作")] + [(action, action) for action in actions]
+    form.fields["action"].choices = [("", "全部操作")] + [
+        (action, ACTION_LABELS.get(action, action)) for action in actions
+    ]
 
     status = 200
     if form.is_valid():

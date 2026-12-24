@@ -15,6 +15,63 @@ from audit.models import AuditLog
 from org.models import Role, User
 
 
+class RegistrationTests(TestCase):
+    def setUp(self):
+        self.url = reverse("register")
+        self.data = {"username": "new_player", "password1": "Court1234", "password2": "Court1234"}
+
+    def test_registration_login_and_audit(self):
+        for name in ("home", "login"):
+            self.assertContains(self.client.get(reverse(name)), self.url)
+        response = self.client.post(self.url, {
+            **self.data, "role": "manager", "is_staff": "1", "is_superuser": "1", "work_group": "1",
+        }, follow=True)
+        self.assertContains(response, "选手账号已创建")
+        user = User.objects.get(username="new_player")
+        self.assertEqual(user.role, Role.PLAYER)
+        self.assertFalse(user.is_staff or user.is_superuser)
+        self.assertIsNone(user.work_group_id)
+        self.assertTrue(user.check_password(self.data["password1"]))
+        log = AuditLog.objects.get(action="account_register", actor=user)
+        self.assertEqual(log.target, f"用户 #{user.pk}")
+        self.assertEqual(log.ip, "127.0.0.1")
+        login = self.client.post(reverse("login"), {"username": user.username, "password": self.data["password1"]})
+        self.assertRedirects(login, reverse("home"))
+        self.assertRedirects(self.client.get(self.url), reverse("home"))
+
+    def test_full_width_username_works_for_registration_and_login(self):
+        username = "球员Ａ１２"
+        self.assertRedirects(self.client.post(self.url, {**self.data, "username": username}), reverse("login"))
+        user = User.objects.get(username="球员A12")
+        response = self.client.post(reverse("login"), {"username": username, "password": self.data["password1"]})
+        self.assertRedirects(response, reverse("home"))
+        self.assertEqual(self.client.session["_auth_user_id"], str(user.pk))
+        self.client.post(self.url, {**self.data, "username": "another"})
+        self.assertEqual(User.objects.count(), 1)
+
+    def test_rejects_duplicate_weak_or_mismatched_input(self):
+        User.objects.create_user("existing")
+        for changes in ({"username": "EXISTING"}, {"password2": "Different9"},
+                        {"password1": "short1", "password2": "short1"},
+                        {"password1": "abcdefgh", "password2": "abcdefgh"}):
+            with self.subTest(fields=list(changes)):
+                response = self.client.post(self.url, {**self.data, **changes})
+                self.assertEqual(response.status_code, 400)
+                self.assertTrue(response.context["form"].errors)
+                self.assertNotContains(response, self.data["password1"], status_code=400)
+        self.assertEqual(User.objects.count(), 1)
+        self.assertFalse(AuditLog.objects.exists())
+
+    def test_registration_requires_csrf_and_rolls_back_on_audit_failure(self):
+        client = Client(enforce_csrf_checks=True)
+        self.assertContains(client.get(self.url), "csrfmiddlewaretoken")
+        self.assertEqual(client.post(self.url, self.data).status_code, 403)
+        with patch("accounts.views.record", side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaises(RuntimeError):
+                self.client.post(self.url, self.data)
+        self.assertFalse(User.objects.exists())
+
+
 class LoginPolicyTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("li", password="correct12")
@@ -46,6 +103,30 @@ class LoginPolicyTests(TestCase):
                 self.assertContains(response, GENERIC_FAILURE)
                 self.assertNotIn("_auth_user_id", self.client.session)
                 dummy_hash.assert_called_once_with("Synthetic123")
+
+    def test_login_preserves_local_destination_and_rejects_external_urls(self):
+        url = reverse("login")
+        destination = reverse("password-change")
+        page = self.client.get(url, {"next": destination})
+        self.assertContains(page, f'name="next" value="{destination}"')
+        self.assertIn("no-store", page.headers["Cache-Control"])
+        self.assertEqual(self.client.put(url).status_code, 405)
+        credentials = {"username": "li", "password": "correct12"}
+        for target in (destination, "//example.com", "https://example.com", "/\\example.com"):
+            with self.subTest(target=target):
+                response = Client().post(url, {**credentials, "next": target})
+                self.assertRedirects(response, destination if target == destination else reverse("home"))
+
+    def test_failed_login_keeps_unverified_input_out_of_audit(self):
+        for username in ("unverified_name", "a" * 151):
+            response = self.client.post(reverse("login"), {"username": username, "password": "testPass123"})
+            self.assertContains(response, GENERIC_FAILURE)
+            if len(username) > 150:
+                self.assertNotContains(response, username)
+            log = AuditLog.objects.filter(action="login_failure").latest("pk")
+            self.assertIsNone(log.actor)
+            self.assertNotIn(username, log.after_state)
+            self.assertNotIn("testPass123", log.after_state)
 
     def test_username_echo_is_escaped(self):
         response = self.client.post(
