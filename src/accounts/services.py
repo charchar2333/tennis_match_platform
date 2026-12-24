@@ -2,6 +2,7 @@
 from datetime import timedelta
 
 from django.contrib.auth import login as start_session
+from django.contrib.auth.forms import UsernameField
 from django.contrib.auth.hashers import make_password
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
@@ -29,16 +30,22 @@ class LoginResult:
 
 
 def login_with_policy(request, username, password):
-    username = (username or "").strip()
     ip = client_ip(request)
     now = timezone.now()
+    # 与 UserCreationForm 使用相同的 Unicode 规范化和长度限制。
+    try:
+        username = UsernameField(max_length=User._meta.get_field("username").max_length).clean(username)
+    except ValidationError:
+        record(action="login_failure", ip=ip, after="invalid_username")
+        return LoginResult(False, GENERIC_FAILURE)
     user = User.objects.filter(username=username).first()
     if user is not None and _is_locked(user, now):
         record(actor=user, action="login_failure", ip=ip, after="locked")
         return LoginResult(False, LOCKED_MESSAGE)
-    password_ok = (
-        user is not None and user.is_active and user.check_password(password or "")
-    )
+    if user is None:
+        # 未知账号也执行一次口令哈希，缩小与错误口令的响应时间差。
+        make_password(password or "")
+    password_ok = user is not None and user.check_password(password or "") and user.is_active
     if not password_ok:
         if user is not None:
             _register_failure(user, now)
@@ -46,7 +53,7 @@ def login_with_policy(request, username, password):
             actor=user,
             action="login_failure",
             ip=ip,
-            after="" if user is not None else username,
+            after="invalid_credentials",
         )
         return LoginResult(False, GENERIC_FAILURE)
     _clear_failures(user)

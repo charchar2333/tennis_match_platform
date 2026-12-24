@@ -13,7 +13,7 @@ class PlayerRegistrationForm(UserCreationForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["username"].widget.attrs.update({
-            "autocomplete": "username", "placeholder": "请设置用户名",
+            "autocomplete": "username", "autocapitalize": "none", "placeholder": "请设置用户名",
         })
         self.fields["password1"].label = "口令"
         self.fields["password2"].label = "确认口令"

@@ -362,6 +362,9 @@ dialog::backdrop { background: #081f1aa6; }
 .login-portal form, .login-portal__field { display: grid; }
 .login-portal form { gap: 1.65rem; }
 .login-portal__field { gap: .5rem; }
+.login-portal__note { margin: -0.65rem 0 1.25rem; color: var(--muted); font-size: .925rem; }
+.login-portal .errorlist { margin: 0; font-size: .9rem; }
+.login-portal input[aria-invalid="true"] { border-color: #98391f; }
 .login-portal label { font-weight: 650; }
 .login-portal__switch { margin: 1.25rem 0 0; text-align: center; }
 .login-portal__field small, .login-portal__switch { color: var(--muted); font-size: .9rem; }

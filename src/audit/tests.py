@@ -71,6 +71,16 @@ class AuditLogViewTests(TestCase):
         self.assertEqual(self.client.post(url).status_code, 405)
         self.assertEqual(AuditLog.objects.count(), 1)
 
+    def test_registration_target_and_action_label(self):
+        self.client.force_login(self.manager)
+        record(action="account_register", target="用户 #42")
+        record(action="custom_action", target="其他对象")
+        response = self.client.get(reverse("audit-log"), {"action": "account_register"})
+        self.assertContains(response, "注册选手账号")
+        self.assertContains(response, "用户 #42")
+        self.assertContains(response, "custom_action")
+        self.assertNotContains(response, "其他对象")
+
     def test_combines_date_actor_and_action_filters(self):
         with patch("django.utils.timezone.now", return_value=datetime(2026, 12, 10, 16, tzinfo=timezone.utc)):
             approval = record(

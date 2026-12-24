@@ -4,7 +4,9 @@ from django.contrib.auth import logout as end_session, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
 from django.shortcuts import redirect, render
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods, require_POST
 
 from accounts.forms import PasswordChangeForm, PlayerRegistrationForm
@@ -39,19 +41,29 @@ def register_view(request):
     return render(request, "accounts/register.html", {"form": form}, status=400 if form.is_bound else 200)
 
 
+@never_cache
+@ensure_csrf_cookie
+@require_http_methods(["GET", "POST"])
 def login_view(request):
+    if request.user.is_authenticated:
+        return redirect("home")
+    next_url = request.POST.get("next", request.GET.get("next", "")).strip()
+    if not (next_url.startswith("/") and url_has_allowed_host_and_scheme(next_url, allowed_hosts=set())):
+        next_url = ""
     message = ""
     username = ""
     if request.method == "POST":
         username = request.POST.get("username", "")
         result = login_with_policy(request, username, request.POST.get("password", ""))
         if result.ok:
-            return redirect("home")
+            return redirect(next_url or "home")
         message = result.message
+        if len(username) > User._meta.get_field("username").max_length:
+            username = ""
     return render(
         request,
         "accounts/login.html",
-        {"message": message, "username": username},
+        {"message": message, "username": username, "next": next_url},
     )
 
 

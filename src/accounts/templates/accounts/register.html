@@ -4,6 +4,7 @@
   <section class="login-portal" aria-labelledby="register-heading">
     <div class="login-portal__card">
       <h1 id="register-heading">注册选手账号</h1>
+      <p class="login-portal__note">自助注册仅开通选手账号。裁判和工作人员权限由管理人员分配。</p>
       <form method="post" action="{% url 'register' %}">
         {% csrf_token %}
         {{ form.non_field_errors }}

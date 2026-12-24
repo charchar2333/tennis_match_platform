@@ -2,6 +2,26 @@
 from django.conf import settings
 from django.db import models
 
+ACTION_LABELS = {
+    "account_register": "注册选手账号",
+    "login_success": "登录成功",
+    "login_failure": "登录失败",
+    "logout": "退出登录",
+    "password_change": "修改口令",
+    "role_change": "调整角色",
+    "leave_submit": "提交请假申请",
+    "leave_decide": "审批请假申请",
+    "tournament_create": "创建赛事",
+    "tournament_publish": "发布赛事",
+    "player_register": "选手报名",
+    "fixture_create": "安排场次",
+    "fixture_adjust": "调整场次",
+    "schedule_publish": "发布赛程",
+    "fixture_claim": "裁判认领场次",
+    "result_record": "登记赛果",
+    "result_publish": "发布赛果",
+}
+
 
 class AuditLogQuerySet(models.QuerySet):
     def delete(self):
@@ -49,6 +69,10 @@ class AuditLog(models.Model):
 
     class Meta:
         verbose_name = "审计日志"
+
+    @property
+    def action_label(self):
+        return ACTION_LABELS.get(self.action, self.action)
 
     def save(self, *, force_insert=False, force_update=False, using=None, update_fields=None):
         if not self._state.adding or force_update or update_fields is not None:
