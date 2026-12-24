@@ -2,13 +2,41 @@
 from django.contrib import messages
 from django.contrib.auth import logout as end_session, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
+from django.db import IntegrityError, transaction
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 
-from accounts.forms import PasswordChangeForm
+from accounts.forms import PasswordChangeForm, PlayerRegistrationForm
 from accounts.services import PasswordChangeError, change_password, login_with_policy
 from audit.services import client_ip, record
+from org.models import Role, User
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def register_view(request):
+    if request.user.is_authenticated:
+        return redirect("home")
+    form = PlayerRegistrationForm(request.POST if request.method == "POST" else None)
+    if form.is_valid():
+        player = form.save(commit=False)
+        player.role = Role.PLAYER
+        try:
+            with transaction.atomic():
+                player.save(force_insert=True)
+                record(
+                    actor=player, action="account_register", ip=client_ip(request),
+                    target=f"用户 #{player.pk}", after=player.role,
+                )
+        except IntegrityError:
+            if not User.objects.filter(username=player.username).exists():
+                raise
+            form.add_error("username", "该用户名已被使用，请换一个。")
+        else:
+            messages.success(request, "选手账号已创建，请登录。申请请假前需由管理人员分配工作组。")
+            return redirect("login")
+    return render(request, "accounts/register.html", {"form": form}, status=400 if form.is_bound else 200)
 
 
 def login_view(request):

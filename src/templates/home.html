@@ -16,6 +16,7 @@
         {% endif %}
       {% else %}
         <a class="button" href="{% url 'login' %}">登录平台 {% include 'icon.html' with name="arrow" %}</a>
+        <a class="button outline" href="{% url 'register' %}">注册选手账号</a>
       {% endif %}
     </div>
   </section>

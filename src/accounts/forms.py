@@ -1,5 +1,25 @@
-"""修改口令表单。主责：李哲。对应 UC-02、SEC-REQ-05。"""
+"""选手注册与修改口令表单。"""
 from django import forms
+from django.contrib.auth.forms import UserCreationForm
+
+from org.models import User
+
+
+class PlayerRegistrationForm(UserCreationForm):
+    class Meta(UserCreationForm.Meta):
+        model = User
+        fields = ("username",)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["username"].widget.attrs.update({
+            "autocomplete": "username", "placeholder": "请设置用户名",
+        })
+        self.fields["password1"].label = "口令"
+        self.fields["password2"].label = "确认口令"
+        self.fields["password1"].widget.attrs["placeholder"] = "请设置口令"
+        self.fields["password2"].help_text = ""
+        self.fields["password2"].widget.attrs["placeholder"] = "请再次输入口令"
 
 
 class PasswordChangeForm(forms.Form):

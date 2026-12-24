@@ -1,5 +1,6 @@
 """登录锁定、统一提示、口令规则与修改口令。主责：李哲。"""
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
@@ -11,6 +12,53 @@ from accounts.models import LoginLock
 from accounts.services import GENERIC_FAILURE, LOCKED_MESSAGE, PasswordChangeError, change_password
 from audit.models import AuditLog
 from org.models import Role, User
+
+
+class RegistrationTests(TestCase):
+    def setUp(self):
+        self.url = reverse("register")
+        self.data = {"username": "new_player", "password1": "Court1234", "password2": "Court1234"}
+
+    def test_registration_login_and_audit(self):
+        for name in ("home", "login"):
+            self.assertContains(self.client.get(reverse(name)), self.url)
+        response = self.client.post(self.url, {
+            **self.data, "role": "manager", "is_staff": "1", "is_superuser": "1", "work_group": "1",
+        }, follow=True)
+        self.assertContains(response, "选手账号已创建")
+        user = User.objects.get(username="new_player")
+        self.assertEqual(user.role, Role.PLAYER)
+        self.assertFalse(user.is_staff or user.is_superuser)
+        self.assertIsNone(user.work_group_id)
+        self.assertTrue(user.check_password(self.data["password1"]))
+        log = AuditLog.objects.get(action="account_register", actor=user)
+        self.assertEqual(log.target, f"用户 #{user.pk}")
+        self.assertEqual(log.ip, "127.0.0.1")
+        login = self.client.post(reverse("login"), {"username": user.username, "password": self.data["password1"]})
+        self.assertRedirects(login, reverse("home"))
+        self.assertRedirects(self.client.get(self.url), reverse("home"))
+
+    def test_rejects_duplicate_weak_or_mismatched_input(self):
+        User.objects.create_user("existing")
+        for changes in ({"username": "EXISTING"}, {"password2": "Different9"},
+                        {"password1": "short1", "password2": "short1"},
+                        {"password1": "abcdefgh", "password2": "abcdefgh"}):
+            with self.subTest(fields=list(changes)):
+                response = self.client.post(self.url, {**self.data, **changes})
+                self.assertEqual(response.status_code, 400)
+                self.assertTrue(response.context["form"].errors)
+                self.assertNotContains(response, self.data["password1"], status_code=400)
+        self.assertEqual(User.objects.count(), 1)
+        self.assertFalse(AuditLog.objects.exists())
+
+    def test_registration_requires_csrf_and_rolls_back_on_audit_failure(self):
+        client = Client(enforce_csrf_checks=True)
+        self.assertContains(client.get(self.url), "csrfmiddlewaretoken")
+        self.assertEqual(client.post(self.url, self.data).status_code, 403)
+        with patch("accounts.views.record", side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaises(RuntimeError):
+                self.client.post(self.url, self.data)
+        self.assertFalse(User.objects.exists())
 
 
 class LoginPolicyTests(TestCase):

@@ -39,6 +39,7 @@ class AuditLog(models.Model):
         related_name="audit_logs",
     )
     action = models.CharField(max_length=40)
+    target = models.CharField(max_length=100, null=True, blank=True, db_index=True)
     ip = models.GenericIPAddressField(null=True, blank=True)
     at = models.DateTimeField(auto_now_add=True, db_index=True)
     before_state = models.TextField(blank=True)
