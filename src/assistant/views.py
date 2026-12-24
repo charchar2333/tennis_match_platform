@@ -3,6 +3,7 @@ from datetime import timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -21,6 +22,7 @@ from assistant.workflows import (
     generate_schedule_draft,
     reassignment_revision,
     schedule_plan_revision,
+    visible_workflow_drafts,
 )
 from audit.services import client_ip
 from matches.leave_bridge import active_absent_user_ids
@@ -61,6 +63,17 @@ TOOL_LABELS = {
     "leave_status": "本人请假进度（本地只读）",
     "leave_draft": "本地请假文案草稿（未提交）",
 }
+
+
+def _select_pending_draft(request, drafts):
+    pending = list(drafts.filter(status=AIWorkflowDraft.Status.PENDING).select_related("created_by"))
+    selected_id = request.GET.get("draft")
+    if selected_id is not None:
+        selected = next((draft for draft in pending if str(draft.pk) == selected_id), None)
+        if selected is None:
+            raise Http404
+        return pending, selected
+    return pending, pending[0] if pending else None
 
 
 @never_cache
@@ -148,15 +161,11 @@ def schedule_workflow(request, pk):
         else:
             http_status = 400
 
-    drafts = list(
-        AIWorkflowDraft.objects.filter(
-            tournament=tournament,
-            workflow_type=AIWorkflowDraft.WorkflowType.SCHEDULE_PLAN,
-        )
-        .select_related("created_by")
-        .order_by("-created_at", "-pk")[:6]
+    drafts = visible_workflow_drafts(request.user).filter(
+        tournament=tournament,
+        workflow_type=AIWorkflowDraft.WorkflowType.SCHEDULE_PLAN,
     )
-    pending_draft = next((d for d in drafts if d.status == AIWorkflowDraft.Status.PENDING), None)
+    pending_drafts, pending_draft = _select_pending_draft(request, drafts)
     if pending_draft and pending_draft.source_revision != schedule_plan_revision(tournament):
         pending_draft = None
         error = error or "报名名单、赛程或请假情况已变化，旧排赛草案已失效，请重新生成。"
@@ -172,7 +181,8 @@ def schedule_workflow(request, pk):
             "form": form,
             "pending_draft": pending_draft,
             "revision": pending_draft.source_revision if pending_draft else "",
-            "drafts": drafts,
+            "drafts": list(drafts.select_related("created_by")[:6]),
+            "pending_drafts": pending_drafts,
             "registration_count": registration_count,
             "error": error,
         },
@@ -227,15 +237,11 @@ def reassignment_workflow(request, fixture_pk):
     if fixture.referee_id and fixture.referee_id in absent_ids:
         absent_labels.append(f"主裁 {fixture.referee.username}")
 
-    drafts = list(
-        AIWorkflowDraft.objects.filter(
-            target_fixture=fixture,
-            workflow_type=AIWorkflowDraft.WorkflowType.LEAVE_REASSIGNMENT,
-        )
-        .select_related("created_by")
-        .order_by("-created_at", "-pk")[:6]
+    drafts = visible_workflow_drafts(request.user).filter(
+        target_fixture=fixture,
+        workflow_type=AIWorkflowDraft.WorkflowType.LEAVE_REASSIGNMENT,
     )
-    pending_draft = next((d for d in drafts if d.status == AIWorkflowDraft.Status.PENDING), None)
+    pending_drafts, pending_draft = _select_pending_draft(request, drafts)
     if pending_draft and pending_draft.source_revision != reassignment_revision(fixture, absent_ids):
         pending_draft = None
         error = error or "比赛安排或请假情况已变化，旧调赛建议已失效，请重新核对并生成。"
@@ -250,7 +256,8 @@ def reassignment_workflow(request, fixture_pk):
             "absent_labels": absent_labels,
             "revision": pending_draft.source_revision if pending_draft else "",
             "pending_draft": pending_draft,
-            "drafts": drafts,
+            "drafts": list(drafts.select_related("created_by")[:6]),
+            "pending_drafts": pending_drafts,
             "error": error,
         },
         status=http_status,
@@ -263,7 +270,7 @@ def reassignment_workflow(request, fixture_pk):
 def draft_apply(request, pk):
     require_role(request.user, *STAFF_ROLES)
     draft = get_object_or_404(
-        AIWorkflowDraft.objects.select_related("tournament", "target_fixture"),
+        visible_workflow_drafts(request.user).select_related("tournament", "target_fixture"),
         pk=pk,
     )
     selected = request.POST.getlist("selected_indices")
@@ -297,7 +304,7 @@ def draft_apply(request, pk):
 @require_POST
 def draft_discard(request, pk):
     require_role(request.user, *STAFF_ROLES)
-    draft = get_object_or_404(AIWorkflowDraft.objects.select_related("tournament"), pk=pk)
+    draft = get_object_or_404(visible_workflow_drafts(request.user).select_related("tournament"), pk=pk)
     try:
         discard_workflow_draft(request.user, draft, request.POST, ip=client_ip(request))
     except WorkflowError as exc:

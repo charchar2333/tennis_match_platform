@@ -12,6 +12,21 @@ QUESTION_MIN_LEN = 1
 QUESTION_MAX_LEN = 500
 DEFAULT_RATE_LIMIT = 10
 
+# Only these server-defined phrases may become the question sent to an online handler.
+PUBLIC_TENNIS_TOPICS = (
+    (r"抢七|决胜局|平局决胜", "网球单打抢七与决胜局规则"),
+    (r"计分|占先|平分|比分|得分", "网球单打计分规则"),
+    (r"发球|接发|双误|擦网", "网球单打发球与接发规则"),
+    (r"出界|界内|边线|底线|压线", "网球单打界线判定规则"),
+    (r"网球.{0,12}规则|单打.{0,12}规则|网球单打", "网球单打基本规则"),
+    (r"球拍|拍面|握柄", "网球球拍选择与使用建议"),
+    (r"球线|穿线|磅数|手胶", "网球球线、穿线磅数与手胶常识"),
+    (r"球鞋|网球鞋", "网球鞋选择建议"),
+    (r"网球.{0,12}装备|网球器材|新手装备", "网球运动装备常识"),
+    (r"网球场|球场|硬地|红土|草地|场地.{0,6}(?:使用|指南)", "网球场地与使用常识"),
+)
+PUBLIC_QUESTION_INTENT = re.compile(r"什么|怎么|怎样|如何|哪些|多少|区别|是否|能否|可以|算不算|介绍|解释|理解|推荐|建议|选择|了解|请问|吗")
+
 
 class GuardrailError(Exception):
     pass
@@ -107,6 +122,19 @@ def detect_prompt_injection(question):
         if pattern.search(question):
             return True, rule_name
     return False, ""
+
+
+def extract_public_tennis_question(question):
+    """Extract recognized public topics without forwarding any free-form user text."""
+    topics = []
+    for clause in re.split(r"[？?。！!；;，,\r\n]+", question):
+        clause = clause.strip()
+        for pattern, topic in PUBLIC_TENNIS_TOPICS:
+            if topic in topics:
+                continue
+            if re.search(pattern, clause) and (PUBLIC_QUESTION_INTENT.search(clause) or re.fullmatch(pattern, clause)):
+                topics.append(topic)
+    return "请介绍" + "、".join(topics) + "。" if topics else ""
 
 
 def get_rate_limit_per_minute():

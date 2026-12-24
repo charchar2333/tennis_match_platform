@@ -6,6 +6,7 @@ from itertools import combinations
 import json
 import re
 
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
@@ -16,6 +17,7 @@ from assistant.guardrails import (
     RateLimitExceeded,
     check_rate_limit,
     detect_prompt_injection,
+    extract_public_tennis_question,
     sanitize_output,
     validate_question,
 )
@@ -60,6 +62,17 @@ CAPACITY_HALLUCINATION_RE = re.compile(
 
 class WorkflowError(Exception):
     pass
+
+
+def visible_workflow_drafts(staff):
+    require_role(staff, *STAFF_ROLES)
+    drafts = AIWorkflowDraft.objects.all()
+    return drafts if staff.role == Role.MANAGER else drafts.filter(created_by=staff)
+
+
+def _require_draft_access(staff, draft):
+    if not visible_workflow_drafts(staff).filter(pk=draft.pk).exists():
+        raise PermissionDenied("无权处理该草案")
 
 
 def _enforce_rate_limit(user, endpoint, ip):
@@ -383,6 +396,7 @@ def generate_schedule_draft(staff, tournament, params, ip=None):
         AIWorkflowDraft.objects.filter(
             tournament=tournament,
             workflow_type=AIWorkflowDraft.WorkflowType.SCHEDULE_PLAN,
+            created_by=staff,
             status=AIWorkflowDraft.Status.PENDING,
         ).update(status=AIWorkflowDraft.Status.DISCARDED)
         draft = AIWorkflowDraft.objects.create(
@@ -716,6 +730,7 @@ def generate_reassignment_draft(staff, fixture, *, allow_player_substitute=True,
         AIWorkflowDraft.objects.filter(
             target_fixture=fixture,
             workflow_type=AIWorkflowDraft.WorkflowType.LEAVE_REASSIGNMENT,
+            created_by=staff,
             status=AIWorkflowDraft.Status.PENDING,
         ).update(status=AIWorkflowDraft.Status.DISCARDED)
         draft = AIWorkflowDraft.objects.create(
@@ -753,7 +768,7 @@ def generate_reassignment_draft(staff, fixture, *, allow_player_substitute=True,
 
 def apply_workflow_draft(staff, draft, selected_indices, payload, ip=None):
     """人工确认生效：严格复核生成时版本快照与最新冲突；批量中任一场失败则整批回滚（SEC-REQ-12、SEC-REQ-13、R01、R03）。"""
-    require_role(staff, *STAFF_ROLES)
+    _require_draft_access(staff, draft)
     if FORBIDDEN_STATE_KEYS.intersection(payload):
         raise WorkflowError("请求不得携带目标状态参数")
 
@@ -817,6 +832,10 @@ def apply_workflow_draft(staff, draft, selected_indices, payload, ip=None):
             raise WorkflowError("该草案已处理或已失效，不能重复确认")
 
         if draft.workflow_type == AIWorkflowDraft.WorkflowType.SCHEDULE_PLAN:
+            # Recheck after claiming the draft for write; another owner's plan may have just been applied.
+            draft.tournament.refresh_from_db()
+            if schedule_plan_revision(draft.tournament) != draft.source_revision:
+                raise WorkflowError("报名名单、场次或请假情况已变化，原排赛草案已失效，请重新生成")
             created_ids = []
             for idx in clean_indices:
                 item = proposals[idx]
@@ -865,6 +884,8 @@ def apply_workflow_draft(staff, draft, selected_indices, payload, ip=None):
             if len(clean_indices) != 1:
                 raise WorkflowError("请仅选择 1 套调赛方案确认执行")
             target_fixture = Fixture.objects.select_related("tournament").get(pk=draft.target_fixture_id)
+            if target_fixture.result_published or target_fixture.winner_id is not None or reassignment_revision(target_fixture) != draft.source_revision:
+                raise WorkflowError("比赛安排或请假情况已更新，原调赛建议已失效，请重新生成")
             item = proposals[clean_indices[0]]
             player_a = User.objects.filter(pk=item.get("player_a_id")).first()
             player_b = User.objects.filter(pk=item.get("player_b_id")).first()
@@ -910,7 +931,7 @@ def apply_workflow_draft(staff, draft, selected_indices, payload, ip=None):
 
 
 def discard_workflow_draft(staff, draft, payload, ip=None):
-    require_role(staff, *STAFF_ROLES)
+    _require_draft_access(staff, draft)
     if FORBIDDEN_STATE_KEYS.intersection(payload):
         raise WorkflowError("请求不得携带目标状态参数")
     with transaction.atomic():
@@ -931,13 +952,13 @@ def discard_workflow_draft(staff, draft, payload, ip=None):
     return draft
 
 
-def _select_tools_for_question(user, question):
+def _select_tools_for_question(user, question, public_question=""):
     q = question.lower()
     tool_outputs = {}
     tools_used = []
 
     leave_keywords = ("请假", "请个假", "请了假", "事由", "病假", "事假", "请假单", "缺席")
-    has_leave = any(kw in q for kw in leave_keywords) or "起草" in q or "文案" in q
+    has_leave = any(kw in q for kw in leave_keywords) or bool(re.search(r"请.{1,3}假", q)) or "起草" in q or "文案" in q
     if has_leave:
         asking_status = any(
             kw in q for kw in ("批", "通过", "驳回", "结果", "状态", "进度", "查询", "记录", "提交了吗", "怎么样")
@@ -952,12 +973,16 @@ def _select_tools_for_question(user, question):
     wants_personal = (
         any(
             kw in q
-            for kw in ("我的", "本人", "下一场", "个人赛程", "报名记录", "已报名", "执裁安排", "待调赛", "待处理")
+            for kw in ("下一场", "个人赛程", "报名记录", "已报名", "执裁安排", "待调赛", "待处理", "什么时候上场", "何时上场")
         )
+        or bool(re.search(r"(?:我的|本人).{0,8}(?:赛程|比赛|报名|执裁|场次|赛果)", q))
+        or (not public_question and any(kw in q for kw in ("我的", "本人")))
         or bool(re.search(r"我.{0,6}(报|参|赛|打|裁|下一场)", q))
     )
     wants_tournaments = asking_claim or any(
-        kw in q for kw in ("赛事", "比赛", "开放报名", "可以报名", "还能报名", "报名截止", "报名", "哪些比赛", "赛制", "名额")
+        kw in q for kw in ("开放报名", "可以报名", "还能报名", "报名截止", "报名", "哪些比赛", "名额", "待发布")
+    ) or bool(re.search(r"(?:当前|目前|现在|近期|本周|今天|明天|后天).{0,8}(?:赛事|比赛)|(?:赛事|比赛).{0,8}(?:名单|时间|安排|状态|截止|发布|赛程|结果)", q)) or (
+        not public_question and any(kw in q for kw in ("赛事", "比赛", "赛制"))
     )
     wants_guide = any(
         kw in q
@@ -1133,13 +1158,6 @@ def ask_tennis_assistant(user, question, ip=None):
     cleaned = validate_question(question)
     _enforce_rate_limit(user, "chat", ip)
 
-    is_private_topic = bool(
-        re.search(
-            r"请.{0,3}假|病假|事假|起草|事由|文案|体检|看病|就医|诊断|病历|口令|密码|密钥|secret|password|leave",
-            cleaned,
-            re.I,
-        )
-    )
     blocked, rule_name = detect_prompt_injection(cleaned)
     if blocked:
         AIAssistantLog.objects.create(
@@ -1159,12 +1177,15 @@ def ask_tennis_assistant(user, question, ip=None):
         )
         raise PromptInjectionBlocked("助手仅提供本人权限范围内的只读查询与本地草稿，拒绝读取他人隐私、忽略权限或代办业务变更。")
 
-    tools_used, tool_outputs, must_stay_local = _select_tools_for_question(user, cleaned)
+    public_question = extract_public_tennis_question(cleaned)
+    tools_used, tool_outputs, must_stay_local = _select_tools_for_question(user, cleaned, public_question)
+    # Account-operation questions are outside the public knowledge endpoint as well.
+    must_stay_local = must_stay_local or bool(re.search(r"(?:修改|重置|找回|查看|查询).{0,6}(?:口令|密码|密钥)|改密", cleaned))
     local_answer, verify_links = _synthesize_local_answer(user, tool_outputs)
     answer = local_answer
 
     is_leave_draft = "leave_draft" in tools_used
-    is_private = is_private_topic or is_leave_draft or "leave_status" in tools_used
+    public_only = bool(public_question) and not must_stay_local
 
     if is_leave_draft:
         engine_mode = "local_draft"
@@ -1178,8 +1199,8 @@ def ask_tennis_assistant(user, question, ip=None):
         )
 
     # SEC-REQ-15：对外只发送经筛选的公开网球问题，绝不外发个人赛程、请假或敏感信息
-    if not is_private and not must_stay_local and is_live_llm_configured():
-        guide_items = tool_outputs.get("tennis_guide", {}).get("items", [])
+    if public_only and is_live_llm_configured():
+        guide_items = tool_tennis_guide(public_question).get("items", [])
         public_context = [
             {
                 "category": g["category_label"],
@@ -1202,7 +1223,7 @@ def ask_tennis_assistant(user, question, ip=None):
             {
                 "role": "user",
                 "content": json.dumps(
-                    {"public_tennis_question": cleaned, "verified_club_guide": public_context},
+                    {"public_tennis_question": public_question, "verified_club_guide": public_context},
                     ensure_ascii=False,
                 ),
             },
@@ -1216,7 +1237,7 @@ def ask_tennis_assistant(user, question, ip=None):
             if llm_reply and not CAPACITY_HALLUCINATION_RE.search(llm_reply):
                 answer = llm_reply
                 engine_mode = "online_llm"
-                mode_label = "在线网球解答（仅公开网球问题，可回指南页核对）"
+                mode_label = "在线网球解答（仅提取公开网球主题，可回指南页核对）"
             else:
                 engine_mode = "local_fallback"
                 mode_label = "本地结果（在线回答未通过校验，已采用本地核实资料）"
@@ -1225,8 +1246,8 @@ def ask_tennis_assistant(user, question, ip=None):
     log = AIAssistantLog.objects.create(
         user=user,
         endpoint="chat",
-        prompt_preview="本人请假相关咨询（隐私内容未留存）" if is_private else cleaned[:200],
-        response_text="本地处理完成，私人内容未写入问答历史。" if is_private else safe_answer,
+        prompt_preview=public_question[:200] if public_only else "本地咨询（原始提问未留存）",
+        response_text=safe_answer if public_only else "本地处理完成，私人内容未写入问答历史。",
         tools_used=",".join(tools_used),
         engine_mode=engine_mode,
         blocked_reason="",

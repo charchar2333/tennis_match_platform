@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+{% block title %}组织管理{% endblock %}
+{% block content %}
+  <header class="hero hero--detail"><h1>组织管理</h1></header>
+
+  <section class="panel board" aria-labelledby="groups-heading">
+    <div class="board-heading">
+      <h2 id="groups-heading">工作组</h2>
+      <a class="button" href="{% url 'org-group-create' %}">新增工作组</a>
+    </div>
+    {% for group in groups %}
+      <article class="fixture">
+        <h3>{{ group.name }}</h3>
+        <p class="meta">{{ group.member_count }} 名成员</p>
+        <div class="actions">
+          <a class="button secondary" href="{% url 'org-group-edit' group.pk %}">更名</a>
+          {% if not group.member_count %}<a href="{% url 'org-group-delete' group.pk %}">删除空组</a>{% endif %}
+        </div>
+      </article>
+    {% empty %}
+      <p>暂无工作组。</p>
+    {% endfor %}
+  </section>
+
+  <section class="panel board" aria-labelledby="members-heading">
+    <div class="board-heading">
+      <h2 id="members-heading">人员档案</h2>
+      {% if groups %}<a class="button" href="{% url 'org-member-create' %}">新增人员</a>{% endif %}
+    </div>
+    {% if not groups %}<p>请先新增工作组，再为人员建档。</p>{% endif %}
+    <form method="get" class="input-form" action="{% url 'org-workspace' %}">
+      <div class="field">
+        <label for="org-search">按账号或姓名查找</label>
+        <input id="org-search" type="search" name="q" maxlength="150" value="{{ search }}">
+      </div>
+      <div class="actions">
+        <button type="submit" class="secondary">查找</button>
+        {% if search %}<a href="{% url 'org-workspace' %}">清除筛选</a>{% endif %}
+      </div>
+    </form>
+    {% for member in members %}
+      <article class="fixture">
+        <h3>{{ member.username }}{% if member.first_name %} · {{ member.first_name }}{% endif %}</h3>
+        <p class="meta">
+          {{ member.get_role_display }} · {{ member.work_group.name|default:"未分组" }} ·
+          {% if member.is_active %}已启用{% else %}已停用{% endif %}
+        </p>
+        <div class="actions">
+          <a class="button secondary" href="{% url 'org-member-edit' member.pk %}">编辑档案</a>
+          <a href="{% url 'org-member-role' member.pk %}">分配角色</a>
+          {% if member.pk != user.pk %}<a href="{% url 'org-member-delete' member.pk %}">删除档案</a>{% endif %}
+        </div>
+      </article>
+    {% empty %}
+      <p>未找到匹配人员。</p>
+    {% endfor %}
+  </section>
+{% endblock %}

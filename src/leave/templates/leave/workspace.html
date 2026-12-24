@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>请假管理 · 校内网球赛事管理平台</title>
+  <title>请假管理 · 校网球社</title>
   <link rel="stylesheet" href="{% static 'leave/workspace.css' %}">
 </head>
 <body>
@@ -21,6 +21,7 @@
         {% if group_message %}
           {% if error != group_message %}<p>{{ group_message }}</p>{% endif %}
         {% elif fixtures %}
+          <p>请确认场次及开赛时间。已有待审批或已批准申请时，请在下方查看进度。驳回或改期后可重新申请。</p>
           <form method="post" action="{% url 'leave-apply' %}">
             {% csrf_token %}
             <p>
@@ -28,7 +29,7 @@
               <select name="fixture_id" id="fixture" required>
                 <option value="">请选择</option>
                 {% for fixture in fixtures %}
-                  <option value="{{ fixture.pk }}"{% if fixture.pk|stringformat:"s" == request.POST.fixture_id %} selected{% endif %}>
+                  <option value="{{ fixture.pk }}:{{ fixture.revision }}">
                     {{ fixture.tournament.name }} · 场次 {{ fixture.pk }} · {{ fixture.player_a.username }} 对 {{ fixture.player_b.username }}{% if fixture.scheduled_at %} · {{ fixture.scheduled_at|date:"m月d日 H:i" }}{% endif %}{% if fixture.court %} · {{ fixture.court }}{% endif %}
                   </option>
                 {% endfor %}
@@ -41,7 +42,7 @@
             <p><button type="submit">提交请假申请</button></p>
           </form>
         {% else %}
-          <p>暂无可申请请假的已发布场次。</p>
+          <p>暂无可申请请假的已发布场次。同一场次同一时段已有待审批或已批准记录时，不会重复列出。</p>
         {% endif %}
       </section>
     {% endif %}
@@ -53,6 +54,8 @@
           <article>
             <h3>{{ leave.fixture.tournament.name }} · 场次 {{ leave.fixture_id }}</h3>
             <p>{{ leave.applicant.username }} · 请假单 #{{ leave.pk }}</p>
+            <p>原时段 {% if leave.original_start %}{{ leave.original_start|date:"Y年m月d日 H:i" }}{% else %}待核实{% endif %} · 原身份 {{ leave.get_original_role_display }}</p>
+            {% if leave.snapshot_inferred %}<p>历史记录，原时段及身份按迁移时资料推断，待核实。</p>{% endif %}
             <p class="reason">{{ leave.reason }}</p>
             <form method="post" action="{% url 'leave-review' leave.pk %}">
               {% csrf_token %}
@@ -79,6 +82,8 @@
           <article>
             <h3>{{ leave.fixture.tournament.name }} · 场次 {{ leave.fixture_id }}</h3>
             <p>请假单 #{{ leave.pk }} · {{ leave.get_status_display }}</p>
+            <p>原时段 {% if leave.original_start %}{{ leave.original_start|date:"Y年m月d日 H:i" }}{% else %}待核实{% endif %} · 原身份 {{ leave.get_original_role_display }}</p>
+            {% if leave.snapshot_inferred %}<p>历史记录，原时段及身份按迁移时资料推断，待核实。</p>{% endif %}
             <p class="reason">{{ leave.reason }}</p>
             {% if leave.reject_reason %}
               <p class="reason"><strong>驳回原因</strong> {{ leave.reject_reason }}</p>

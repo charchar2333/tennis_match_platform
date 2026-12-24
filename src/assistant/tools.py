@@ -307,7 +307,10 @@ def tool_leave_status(user):
         LeaveRequest.objects.filter(applicant=user)
         .annotate(_orig_start=effective_start_expr())
         .order_by("-pk")
-        .values("pk", "fixture_id", "fixture__tournament__name", "status", "reject_reason", "_orig_start")[:8]
+        .values(
+            "pk", "fixture_id", "fixture__tournament__name", "status", "reject_reason",
+            "_orig_start", "original_role", "snapshot_inferred",
+        )[:8]
     )
     items = []
     for row in rows:
@@ -320,6 +323,10 @@ def tool_leave_status(user):
             f"请假单 #{row['pk']} · {row['fixture__tournament__name']} 第 {row['fixture_id']} 场"
             f"（原时段 {orig_text}）：{status_map.get(row['status'], row['status'])}"
         )
+        identity = {"player": "选手", "referee": "主裁"}.get(row["original_role"], "待核实")
+        line += f" · 原身份 {identity}"
+        if row["snapshot_inferred"]:
+            line += "（历史原时段、身份待核实）"
         if row["status"] == LeaveStatus.REJECTED and row["reject_reason"]:
             line += f"（驳回说明：{row['reject_reason']}）"
         items.append(line)
@@ -363,14 +370,16 @@ def tool_leave_reason_template(user, note):
         role_title = "执裁主裁"
 
     text = (note or "").strip()
-    number_match = re.search(r"(?:第|#)\s*(\d+)\s*场?", text)
+    number_match = re.search(r"第\s*(\d+)\s*场(?!地)|(?:场次(?:编号)?\s*[:：]?\s*#?|#)\s*(\d+)", text)
     date_match = re.search(r"(?:(\d{4})[年/-])?(\d{1,2})[月/-](\d{1,2})日?", text)
     day_match = re.search(r"(本|这|下)?(?:星期|周|礼拜)([一二三四五六日天])", text)
+    relative_date = any(keyword in text for keyword in ("今天", "明天", "后天"))
 
     if number_match:
-        if len(number_match.group(1)) > 9:
+        fixture_number = number_match.group(1) or number_match.group(2)
+        if len(fixture_number) > 9:
             return {"tool": "leave_draft", "eligible": False, "message": "场次编号无效，请核对场次后重试（未提交不会创建请假单）。"}
-        base_qs = base_qs.filter(pk=int(number_match.group(1)))
+        base_qs = base_qs.filter(pk=int(fixture_number))
 
     if date_match:
         raw_year, raw_month, raw_day = date_match.group(1), date_match.group(2), date_match.group(3)
@@ -412,7 +421,7 @@ def tool_leave_reason_template(user, note):
             "eligible": False,
             "message": "未找到与该时间匹配的本人待赛或执裁场次，请核对日期或指定场次编号（未提交不会创建请假单）。",
         }
-    if len(matches) > 1:
+    if not (number_match or date_match or day_match or relative_date) or len(matches) > 1:
         options = "、".join(
             f"第 {f.pk} 场（{f.tournament.name}，{timezone.localtime(f.scheduled_at):%Y-%m-%d %H:%M}，{f.court or '场地待定'}）"
             for f in matches
@@ -420,7 +429,7 @@ def tool_leave_reason_template(user, note):
         return {
             "tool": "leave_draft",
             "eligible": False,
-            "message": f"该时间范围内共有 {len(matches)} 场本人安排：{options}。请先指定具体场次编号（如“第 {matches[0].pk} 场”）后再起草，助手不会自动提交请假单。",
+            "message": f"请先确认具体场次：{options}。请提供明确日期或指定具体场次编号（如“第 {matches[0].pk} 场”）后再起草，助手不会自动提交请假单。",
         }
 
     target = matches[0]

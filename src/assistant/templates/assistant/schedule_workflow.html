@@ -41,12 +41,22 @@
     </form>
   </section>
 
+  {% if pending_drafts|length > 1 %}
+    <section class="panel">
+      <h2>选择待确认草案</h2>
+      <div class="actions">
+        {% for draft in pending_drafts %}
+          <a class="button secondary" href="?draft={{ draft.pk }}">#{{ draft.pk }} · {{ draft.created_by.username }}</a>
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
   {% if pending_draft %}
     <section class="panel board" aria-labelledby="pending-draft-heading">
       <div class="board-heading">
         <div>
           <h2 id="pending-draft-heading">{% include 'icon.html' with name="sparkle" %}待人工确认草案 #{{ pending_draft.pk }}</h2>
-          <p class="meta">{{ pending_draft.summary }}</p>
+          <p class="meta">生成人：{{ pending_draft.created_by.username }} · {{ pending_draft.summary }}</p>
         </div>
         <span class="badge draft">待确认</span>
       </div>

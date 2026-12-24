@@ -25,7 +25,10 @@
           {% if user.role == 'player' %}<a href="{% url 'my-registrations' %}" {% if route == 'my-registrations' %}aria-current="page"{% endif %}>我的报名</a>{% endif %}
           {% if user.role == 'referee' %}<a href="{% url 'my-fixtures' %}" {% if route == 'my-fixtures' %}aria-current="page"{% endif %}>我的执裁</a>{% endif %}
           {% if user.role != 'staff' %}<a href="{% url 'leave-workspace' %}" {% if route == 'leave-workspace' %}aria-current="page"{% endif %}>请假管理</a>{% endif %}
-          {% if user.role == 'manager' %}<a href="{% url 'audit-log' %}" {% if route == 'audit-log' %}aria-current="page"{% endif %}>审计日志</a>{% endif %}
+          {% if user.role == 'manager' %}
+            <a href="{% url 'org-workspace' %}" {% if route == 'org-workspace' %}aria-current="page"{% elif route|slice:":4" == 'org-' %}aria-current="location"{% endif %}>组织管理</a>
+            <a href="{% url 'audit-log' %}" {% if route == 'audit-log' %}aria-current="page"{% endif %}>审计日志</a>
+          {% endif %}
         </div>
         <div class="account">
           {% include 'icon.html' with name="person" %}

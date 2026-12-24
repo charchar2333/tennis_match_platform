@@ -1,13 +1,16 @@
 """网球赛事助手、单打排赛草案与调赛建议模块开发自测（UC-18~20、离线可用性及 R01~R06）。主责：周启泰。"""
 from datetime import date, timedelta
-from unittest.mock import patch
+import json
+from unittest.mock import Mock, patch
 
+from django.core.exceptions import PermissionDenied
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from assistant.llm import LLMGatewayError
 from assistant.models import AIAssistantLog, AIWorkflowDraft
+from assistant.tools import tool_leave_reason_template
 from assistant.workflows import (
     WorkflowError,
     apply_workflow_draft,
@@ -294,3 +297,110 @@ class TennisAssistantDeveloperTests(TestCase):
             fallback = ask_tennis_assistant(self.players[1], "网球单打抢七规则是什么？")
             self.assertIn("本地结果", fallback["mode_label"])
             self.assertIn("抢七", fallback["answer"])
+
+    def test_mixed_knowledge_question_only_sends_public_topic(self):
+        handler = Mock(return_value="网球单打基本知识")
+        private_markers = ("qa-private@example.invalid", "13800000000", "QA_PRIVATE_NAME", "QA_PRIVATE_SECRET")
+        questions = (
+            f"网球单打规则怎么理解？联系邮箱 {private_markers[0]}",
+            f"我叫{private_markers[2]}，电话{private_markers[1]}，抢七规则是什么？",
+            f"网球发球规则是什么？密码 {private_markers[3]}",
+            f"网球单打比赛规则是什么？我的邮箱 {private_markers[0]}",
+        )
+        with override_settings(AI_ONLINE_ENABLED=True, AI_PUBLIC_QA_HANDLER=handler):
+            for question in questions:
+                reply = ask_tennis_assistant(self.players[0], question)
+                self.assertEqual(reply["engine_mode"], "online_llm")
+                outbound = json.dumps(handler.call_args.args[0], ensure_ascii=False)
+                self.assertIn("规则", outbound)
+                for marker in private_markers:
+                    self.assertNotIn(marker, outbound)
+                    self.assertNotIn(marker, reply["log"].prompt_preview + reply["log"].response_text)
+            self.assertEqual(handler.call_count, len(questions))
+
+    def test_unknown_and_business_questions_stay_local_without_private_history(self):
+        handler = Mock(return_value="不应调用")
+        with override_settings(AI_ONLINE_ENABLED=True, AI_PUBLIC_QA_HANDLER=handler):
+            for question in (
+                "我的下一场比赛是什么？抢七规则是什么？QA_PRIVATE_FREE_TEXT",
+                "我的请假批了吗？发球规则是什么？QA_PRIVATE_FREE_TEXT",
+                "我想请一天假，发球擦网需要重发吗？QA_PRIVATE_FREE_TEXT",
+                "QA_PRIVATE_FREE_TEXT 未分类文本",
+            ):
+                reply = ask_tennis_assistant(self.players[0], question)
+                self.assertNotEqual(reply["engine_mode"], "online_llm")
+                self.assertNotIn("QA_PRIVATE_FREE_TEXT", reply["log"].prompt_preview + reply["log"].response_text)
+        handler.assert_not_called()
+
+    def test_single_fixture_requires_date_or_fixture_before_leave_draft(self):
+        fixture = Fixture.objects.create(
+            tournament=self.event, player_a=self.players[0], player_b=self.players[1],
+            referee=self.ref_1, scheduled_at=timezone.localtime(self.start_at).replace(hour=14),
+            court="确认场", schedule_published=True,
+        )
+        for user in (self.players[0], self.ref_1):
+            for text in ("帮我起草请假文案", "下午帮我起草请假文案", f"第{fixture.pk}节要上课，帮我起草请假文案"):
+                reply = tool_leave_reason_template(user, text)
+                self.assertFalse(reply["eligible"])
+                self.assertIn("确认", reply["message"])
+            date_text = timezone.localtime(fixture.scheduled_at).strftime("%Y年%m月%d日")
+            for text in (f"帮我起草第{fixture.pk}场请假文案", f"帮我起草场次编号：{fixture.pk}的请假文案", f"帮我起草{date_text}的请假文案"):
+                self.assertTrue(tool_leave_reason_template(user, text)["eligible"])
+        self.assertFalse(LeaveRequest.objects.exists())
+
+    def test_schedule_drafts_are_independent_and_owner_or_manager_only(self):
+        self._enroll(4)
+        other = self._user("other_staff", Role.STAFF)
+        params = {"pairing_mode": "round_robin", "start_time": self.start_at,
+                  "courts_text": "一号场, 二号场", "interval_minutes": 60, "assign_referees": False}
+        first = generate_schedule_draft(self.staff, self.event, params)
+        second = generate_schedule_draft(other, self.event, params)
+        first.refresh_from_db()
+        self.assertEqual(first.status, AIWorkflowDraft.Status.PENDING)
+        url = reverse("assistant-schedule-workflow", args=[self.event.pk])
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(url).context["pending_draft"].pk, second.pk)
+        self.assertEqual(self.client.get(url, {"draft": first.pk}).status_code, 404)
+        for route in ("assistant-draft-apply", "assistant-draft-discard"):
+            self.assertEqual(self.client.post(reverse(route, args=[first.pk]), {"selected_indices": [0]}).status_code, 404)
+        with self.assertRaises(PermissionDenied):
+            apply_workflow_draft(other, first, [0], {})
+        with self.assertRaises(PermissionDenied):
+            discard_workflow_draft(other, first, {})
+        self.client.force_login(self.manager)
+        for draft in (first, second):
+            page = self.client.get(url, {"draft": draft.pk})
+            self.assertEqual(page.context["pending_draft"].pk, draft.pk)
+        self.assertEqual(self.client.post(reverse("assistant-draft-apply", args=[first.pk]),
+                                         {"selected_indices": [0], "revision": first.source_revision}).status_code, 302)
+        first.refresh_from_db()
+        self.assertEqual(first.status, AIWorkflowDraft.Status.APPLIED)
+        with self.assertRaises(WorkflowError):
+            apply_workflow_draft(other, second, [0], {"revision": second.source_revision})
+        self.assertEqual(Fixture.objects.filter(tournament=self.event).count(), 1)
+
+    def test_reassignment_drafts_are_independent_and_owner_or_manager_only(self):
+        self._enroll(4)
+        other = self._user("second_workflow_staff", Role.STAFF)
+        fixture = Fixture.objects.create(tournament=self.event, player_a=self.players[0], player_b=self.players[1],
+                                         referee=self.ref_1, scheduled_at=self.start_at, court="一号场", schedule_published=True)
+        LeaveRequest.objects.create(applicant=self.ref_1, fixture=fixture, reason="虚构课程冲突", status=LeaveStatus.APPROVED)
+        first = generate_reassignment_draft(self.staff, fixture)
+        second = generate_reassignment_draft(other, fixture)
+        replacement = generate_reassignment_draft(other, fixture)
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual(first.status, AIWorkflowDraft.Status.PENDING)
+        self.assertEqual(second.status, AIWorkflowDraft.Status.DISCARDED)
+        url = reverse("assistant-reassignment-workflow", args=[fixture.pk])
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(url).context["pending_draft"].pk, replacement.pk)
+        self.assertEqual(self.client.get(url, {"draft": first.pk}).status_code, 404)
+        self.assertEqual(self.client.post(reverse("assistant-draft-discard", args=[first.pk])).status_code, 404)
+        self.client.force_login(self.manager)
+        self.assertEqual(self.client.get(url, {"draft": first.pk}).context["pending_draft"].pk, first.pk)
+        self.assertEqual(self.client.post(reverse("assistant-draft-discard", args=[first.pk])).status_code, 302)
+        first.refresh_from_db()
+        replacement.refresh_from_db()
+        self.assertEqual(first.status, AIWorkflowDraft.Status.DISCARDED)
+        self.assertEqual(replacement.status, AIWorkflowDraft.Status.PENDING)

@@ -1,11 +1,13 @@
 """角色校验不信任请求参数。主责：曾子恒。"""
+from unittest.mock import patch
+
 from django.core.exceptions import PermissionDenied
 from django.test import TestCase
 
 from audit.models import AuditLog
 from org.models import Role, User, WorkGroup
 from org.permissions import require_manager
-from org.services import assign_role
+from org.services import RoleAssignmentError, assign_role
 
 
 class RolePermissionTests(TestCase):
@@ -47,7 +49,45 @@ class RolePermissionTests(TestCase):
         self.player.refresh_from_db()
         self.assertEqual(self.player.role, Role.REFEREE)
         log = AuditLog.objects.get(action="role_change")
-        self.assertEqual(log.before_state, Role.PLAYER)
-        self.assertEqual(log.after_state, Role.REFEREE)
+        self.assertEqual(log.before_state, f"user={self.player.pk} role={Role.PLAYER}")
+        self.assertEqual(log.after_state, f"user={self.player.pk} role={Role.REFEREE}")
         self.assertEqual(log.ip, "127.0.0.1")
         self.assertEqual(log.actor_id, self.manager.id)
+
+    def test_manager_cannot_demote_self(self):
+        self.client.force_login(self.manager)
+        for role in (Role.STAFF, Role.REFEREE, Role.PLAYER):
+            with self.subTest(role=role):
+                response = self.client.post(f"/org/users/{self.manager.pk}/role/", {"new_role": role})
+                self.assertEqual(response.status_code, 400)
+                self.manager.refresh_from_db()
+                self.assertEqual(self.manager.role, Role.MANAGER)
+        self.assertFalse(AuditLog.objects.filter(action="role_change").exists())
+
+    def test_role_assignment_rolls_back_when_audit_fails(self):
+        with patch("org.services.record", side_effect=RuntimeError("synthetic audit failure")):
+            with self.assertRaises(RuntimeError):
+                assign_role(self.manager, self.player, Role.REFEREE, {}, "127.0.0.1")
+        self.player.refresh_from_db()
+        self.assertEqual(self.player.role, Role.PLAYER)
+        self.assertFalse(AuditLog.objects.filter(action="role_change").exists())
+
+    def test_stale_target_role_is_rejected(self):
+        stale = User.objects.get(pk=self.player.pk)
+        assign_role(self.manager, self.player, Role.REFEREE, {}, "127.0.0.1")
+        with self.assertRaises(RoleAssignmentError):
+            assign_role(self.manager, stale, Role.STAFF, {}, "127.0.0.1")
+        self.player.refresh_from_db()
+        self.assertEqual(self.player.role, Role.REFEREE)
+        self.assertEqual(AuditLog.objects.filter(action="role_change").count(), 1)
+
+    def test_unauthorized_lookup_does_not_disclose_target_existence(self):
+        for user in (self.staff, self.player):
+            self.client.force_login(user)
+            existing = self.client.post(f"/org/users/{self.manager.pk}/role/", {"new_role": Role.PLAYER})
+            missing = self.client.post("/org/users/999999999/role/", {"new_role": Role.PLAYER})
+            self.assertEqual(existing.status_code, 403)
+            self.assertEqual(missing.status_code, 403)
+            self.assertEqual(existing.json(), missing.json())
+        self.manager.refresh_from_db()
+        self.assertEqual(self.manager.role, Role.MANAGER)

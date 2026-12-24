@@ -1,6 +1,8 @@
 """登录锁定、统一提示、口令规则与修改口令。主责：李哲。"""
 from datetime import timedelta
+from unittest.mock import patch
 
+from django.contrib.auth.hashers import make_password
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.test import Client, TestCase
@@ -34,6 +36,16 @@ class LoginPolicyTests(TestCase):
             missing.content.count(GENERIC_FAILURE.encode()),
             wrong.content.count(GENERIC_FAILURE.encode()),
         )
+
+    def test_unknown_inactive_and_unusable_accounts_perform_password_hash(self):
+        inactive = User.objects.create_user("inactive", password="Correct123", is_active=False)
+        unusable = User.objects.create_user("unusable")
+        for username in ("missing", inactive.username, unusable.username):
+            with self.subTest(username=username), patch("accounts.services.make_password", wraps=make_password) as dummy_hash:
+                response = self.client.post("/accounts/login/", {"username": username, "password": "Synthetic123"})
+                self.assertContains(response, GENERIC_FAILURE)
+                self.assertNotIn("_auth_user_id", self.client.session)
+                dummy_hash.assert_called_once_with("Synthetic123")
 
     def test_username_echo_is_escaped(self):
         response = self.client.post(

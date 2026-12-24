@@ -36,9 +36,13 @@ def login_with_policy(request, username, password):
     if user is not None and _is_locked(user, now):
         record(actor=user, action="login_failure", ip=ip, after="locked")
         return LoginResult(False, LOCKED_MESSAGE)
-    password_ok = (
-        user is not None and user.is_active and user.check_password(password or "")
-    )
+    raw_password = password or ""
+    if user is None or not user.is_active or not user.has_usable_password():
+        # Match the normal password-verification work factor without storing a hash.
+        make_password(raw_password)
+        password_ok = False
+    else:
+        password_ok = user.check_password(raw_password)
     if not password_ok:
         if user is not None:
             _register_failure(user, now)
