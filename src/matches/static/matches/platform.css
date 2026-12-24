@@ -278,7 +278,8 @@ input:not([type="checkbox"]), select {
   min-height: 2.85rem;
 }
 input::placeholder { color: #677d72; }
-.search input[type="search"], .login-portal .password input { padding-right: 3rem; }
+.search input[type="search"], .password input { padding-right: 3rem; }
+.input-form--stack { grid-template-columns: minmax(0, 1fr); }
 input:focus, select:focus { outline: 2px solid var(--green); outline-offset: 1px; }
 .alert, .feedback {
   margin-block-end: 1rem;
@@ -391,7 +392,9 @@ dialog::backdrop { background: #081f1aa6; }
 @media (max-width: 49rem) {
   .site-header nav { flex-wrap: wrap; gap: 0; min-height: 4rem; }
   .brand, .account { min-height: 4rem; }
-  .account { max-width: 58%; font-size: .8rem; }
+  .account { max-width: 62%; font-size: .8rem; flex-wrap: wrap; gap: .3rem; }
+  .account > div { min-width: 0; flex: 1; }
+  .account .plain { font-size: .8rem; }
   .account .plain { margin: 0; padding: .2rem; }
   .nav-links { order: 1; width: 100%; gap: 1.4rem; }
   .nav-links a { min-height: 2.9rem; font-size: .9rem; }
@@ -440,6 +443,8 @@ dialog::backdrop { background: #081f1aa6; }
   .login-portal::before { inline-size: 94%; aspect-ratio: 2 / 3; }
 }
 @media (max-width: 23rem) {
+  .account { max-width: 100%; width: 100%; min-height: 2.8rem; }
+  .brand { min-height: 2.8rem; }
   .hero .button .icon { display: none; }
   .hero--detail .actions { gap: .45rem; }
   .hero--detail .button { padding-inline: .6rem; }

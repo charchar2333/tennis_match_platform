@@ -1,106 +1,101 @@
 @startuml use-case
-title 校内网球赛事管理平台用例图
 skinparam shadowing false
 skinparam defaultFontName Microsoft YaHei
-skinparam dpi 120
-skinparam nodesep 10
-skinparam ranksep 12
-skinparam usecase {
-  BackgroundColor #F7F4EA
-  BorderColor #5C5346
+skinparam defaultFontSize 15
+skinparam dpi 135
+skinparam ArrowColor #526F69
+skinparam ArrowFontColor #314F4A
+skinparam actorBorderColor #164F43
+skinparam usecaseBackgroundColor #EDF7F0
+skinparam usecaseBorderColor #26735E
+skinparam usecaseFontColor #143D35
+skinparam rectangleBorderColor #578B7D
+skinparam rectangleFontColor #164F43
+skinparam nodesep 15
+skinparam ranksep 105
+left to right direction
+actor 管理人员 as Admin
+actor 普通工作人员 as Staff
+rectangle "校内网球赛事管理平台  ·  网球社单打赛事" {
+  usecase "UC-03 维护工作组与人员档案" as UC03
+  usecase "UC-04 分配角色" as UC04
+  usecase "UC-05 查询操作记录" as UC05
+  usecase "UC-16 审批本组请假" as UC16
+  usecase "UC-06 管理赛事公告" as UC06
+  usecase "UC-08 创建并发布赛事" as UC08
+  usecase "UC-11 安排和调整赛程" as UC11
+  usecase "UC-13 登记并发布赛果" as UC13
+  usecase "UC-19 生成并确认排赛草案" as UC19
+  usecase "UC-20 处理获批请假的调赛建议" as UC20
+  usecase "UC-10 查看报名记录" as UC10
+  usecase "UC-09 提交报名" as UC09
+  usecase "UC-15 申请请假并查看结果" as UC15
+  usecase "UC-12 认领执裁场次" as UC12
+  usecase "UC-02 修改口令" as UC02
+  usecase "UC-01 登录与退出" as UC01
+  usecase "UC-07 查看已发布公告" as UC07
+  usecase "UC-14 查看赛程、赛果和排名" as UC14
+  usecase "UC-17 查阅网球社指南" as UC17
+  usecase "UC-18 咨询网球赛事助手" as UC18
+  UC03 -[hidden]right- UC04
+  UC04 -[hidden]right- UC05
+  UC05 -[hidden]right- UC16
+  UC16 -[hidden]right- UC06
+  UC06 -[hidden]right- UC08
+  UC08 -[hidden]right- UC11
+  UC11 -[hidden]right- UC13
+  UC13 -[hidden]right- UC19
+  UC19 -[hidden]right- UC20
+  UC20 -[hidden]right- UC10
+  UC10 -[hidden]right- UC07
+  UC07 -[hidden]right- UC14
+  UC14 -[hidden]right- UC17
+  UC17 -[hidden]right- UC18
+  UC18 -[hidden]right- UC02
+  UC01 -[hidden]right- UC09
+  UC09 -[hidden]right- UC15
+  UC15 -[hidden]right- UC12
+  UC02 .right.> UC01 : <<include>>
 }
-skinparam actor {
-  BorderColor #5C5346
-}
-skinparam rectangle {
-  BackgroundColor #FFFcf7
-  BorderColor #5C5346
-}
-
-actor "管理人员" as Admin
-actor "普通工作人员" as Staff
-
-rectangle "校内网球赛事管理平台" {
-  together {
-    usecase "维护工作组\n与人员档案" as UC03
-    usecase "分配角色" as UC04
-    usecase "查看审计日志" as UC05
-    usecase "审批请假" as UC16
-    UC03 -[hidden]down- UC04
-    UC04 -[hidden]down- UC05
-    UC05 -[hidden]down- UC16
-  }
-  together {
-    usecase "创建并发布赛事" as UC08
-    usecase "发布、编辑\n和撤回公告" as UC06
-    usecase "手动排赛" as UC11
-    usecase "登记并发布赛果" as UC13
-    UC08 -[hidden]down- UC06
-    UC06 -[hidden]down- UC11
-    UC11 -[hidden]down- UC13
-  }
-  together {
-    usecase "登录/登出" as UC01
-    usecase "修改口令" as UC02
-    usecase "查看已发布公告" as UC07
-    usecase "查看赛程、\n赛果和排名" as UC14
-    UC01 -[hidden]down- UC02
-    UC02 -[hidden]down- UC07
-    UC07 -[hidden]down- UC14
-  }
-  together {
-    usecase "提交报名" as UC09
-    usecase "查看报名记录" as UC10
-    usecase "认领场次" as UC12
-    usecase "申请请假" as UC15
-    UC09 -[hidden]down- UC10
-    UC10 -[hidden]down- UC12
-    UC12 -[hidden]down- UC15
-  }
-
-  UC02 ..> UC01 : <<include>>
-}
-
-actor "裁判" as Referee
-actor "选手" as Player
-
+actor 选手 as Player
+actor 裁判 as Ref
+Admin -right-|> Staff
 Admin -- UC03
 Admin -- UC04
 Admin -- UC05
 Admin -- UC16
-Admin -- UC08
-Admin -- UC06
-Admin -- UC11
-Admin -- UC13
-Admin -- UC01
-Admin -- UC02
-Admin -- UC07
-Admin -- UC14
-Admin -- UC10
-
-Staff -- UC08
 Staff -- UC06
+Staff -- UC08
 Staff -- UC11
 Staff -- UC13
+Staff -- UC19
+Staff -- UC20
+Staff -- UC10
+UC09 -- Player
+UC10 -- Player
+UC15 -- Player
+UC12 -- Ref
+UC15 -- Ref
 Staff -- UC01
 Staff -- UC02
 Staff -- UC07
 Staff -- UC14
-Staff -- UC10
-
-Referee -- UC12
-Referee -- UC15
-Referee -- UC01
-Referee -- UC02
-Referee -- UC07
-Referee -- UC14
-
-Player -- UC09
-Player -- UC10
-Player -- UC15
-Player -- UC01
-Player -- UC02
-Player -- UC07
-Player -- UC14
-
+Staff -- UC17
+Staff -- UC18
+UC01 -- Player
+UC02 -- Player
+UC07 -- Player
+UC14 -- Player
+UC17 -- Player
+UC18 -- Player
+UC01 -- Ref
+UC02 -- Ref
+UC07 -- Ref
+UC14 -- Ref
+UC17 -- Ref
+UC18 -- Ref
+legend bottom
+  管理人员继承普通工作人员的用例。
+  UC-10 对选手只显示本人报名，对工作人员显示赛事名单。
+endlegend
 @enduml
