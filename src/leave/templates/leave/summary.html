@@ -1,0 +1,4 @@
+<p>{{ leave.fixture.tournament.name }} · 场次 {{ leave.fixture_id }}{% if can_review %} · 请假单 #{{ leave.pk }}{% endif %}</p>
+<p class="meta">原时段 {% if leave.original_start %}{{ leave.original_start|date:"Y年m月d日 H:i" }}{% else %}待核实{% endif %} · 原身份 {{ leave.get_original_role_display }}</p>
+{% if leave.snapshot_inferred %}<p>历史记录，原时段及身份按迁移时资料推断，待核实。</p>{% endif %}
+<p class="reason">{{ leave.reason }}</p>
