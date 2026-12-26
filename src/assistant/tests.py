@@ -318,6 +318,16 @@ class TennisAssistantDeveloperTests(TestCase):
                     self.assertNotIn(marker, reply["log"].prompt_preview + reply["log"].response_text)
             self.assertEqual(handler.call_count, len(questions))
 
+            # 科普类白名单主题（如网球起源）同样只外发预定义主题，不透传私人联系方式
+            origin_reply = ask_tennis_assistant(
+                self.players[0], f"网球起源于什么时候？我的邮箱 {private_markers[0]}"
+            )
+            self.assertEqual(origin_reply["engine_mode"], "online_llm")
+            origin_outbound = json.dumps(handler.call_args.args[0], ensure_ascii=False)
+            self.assertIn("起源", origin_outbound)
+            self.assertNotIn(private_markers[0], origin_outbound)
+            self.assertNotIn(private_markers[0], origin_reply["log"].prompt_preview)
+
     def test_unknown_and_business_questions_stay_local_without_private_history(self):
         handler = Mock(return_value="不应调用")
         with override_settings(AI_ONLINE_ENABLED=True, AI_PUBLIC_QA_HANDLER=handler):
