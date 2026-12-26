@@ -217,6 +217,98 @@ def reassignment_revision(fixture, applicants=None):
     return sha256(repr(token).encode()).hexdigest()
 
 
+def _maximum_single_round_matching(player_ids, existing_pairs):
+    """在不重复历史对阵、每人每轮至多出场一次的条件下求最大基数匹配（Edmonds Blossom），
+    优先安排更多选手上场并保持结果稳定可复现（UC-19）。
+    """
+    n = len(player_ids)
+    if n < 2:
+        return []
+    adj = [[] for _ in range(n)]
+    for i in range(n):
+        for j in range(i + 1, n):
+            if frozenset((player_ids[i], player_ids[j])) not in existing_pairs:
+                adj[i].append(j)
+                adj[j].append(i)
+
+    match = [-1] * n
+    parent = [-1] * n
+    base = list(range(n))
+
+    def lca(a, b):
+        used = [False] * n
+        while True:
+            a = base[a]
+            used[a] = True
+            if match[a] == -1:
+                break
+            a = parent[match[a]]
+        while True:
+            b = base[b]
+            if used[b]:
+                return b
+            b = parent[match[b]]
+
+    def mark_path(v, b, children, in_blossom):
+        while base[v] != b:
+            in_blossom[base[v]] = True
+            in_blossom[base[match[v]]] = True
+            parent[v] = children
+            children = match[v]
+            v = parent[match[v]]
+
+    def find_path(root):
+        used = [False] * n
+        for i in range(n):
+            parent[i] = -1
+            base[i] = i
+        used[root] = True
+        queue = [root]
+        q_idx = 0
+        while q_idx < len(queue):
+            v = queue[q_idx]
+            q_idx += 1
+            for to in adj[v]:
+                if base[v] == base[to] or match[v] == to:
+                    continue
+                if to == root or (match[to] != -1 and parent[match[to]] != -1):
+                    cur_base = lca(v, to)
+                    in_blossom = [False] * n
+                    mark_path(v, cur_base, to, in_blossom)
+                    mark_path(to, cur_base, v, in_blossom)
+                    for i in range(n):
+                        if in_blossom[base[i]]:
+                            base[i] = cur_base
+                            if not used[i]:
+                                used[i] = True
+                                queue.append(i)
+                elif parent[to] == -1:
+                    parent[to] = v
+                    if match[to] == -1:
+                        return to
+                    to_mate = match[to]
+                    used[to_mate] = True
+                    queue.append(to_mate)
+        return -1
+
+    for i in range(n):
+        if match[i] == -1:
+            v = find_path(i)
+            while v != -1:
+                pv = parent[v]
+                ppv = match[pv]
+                match[v] = pv
+                match[pv] = v
+                v = ppv
+
+    pairs = []
+    for i in range(n):
+        j = match[i]
+        if j != -1 and i < j:
+            pairs.append((player_ids[i], player_ids[j]))
+    return pairs
+
+
 def generate_schedule_draft(staff, tournament, params, ip=None):
     """UC-19：生成无冲突网球单打排赛草案（支持单轮轮空提示、单循环 12 场上限与剩余对阵提示，零自动写场次）。"""
     require_role(staff, *STAFF_ROLES)
@@ -270,15 +362,8 @@ def generate_schedule_draft(staff, tournament, params, ip=None):
     all_unscheduled_pairs = []
     bye_players = []
     if pairing_mode == "single_round":
-        used = set()
-        for a_id, b_id in combinations(player_ids, 2):
-            if a_id in used or b_id in used:
-                continue
-            if frozenset((a_id, b_id)) in existing_pairs:
-                continue
-            all_unscheduled_pairs.append((a_id, b_id))
-            used.add(a_id)
-            used.add(b_id)
+        all_unscheduled_pairs = _maximum_single_round_matching(player_ids, existing_pairs)
+        used = {pid for pair in all_unscheduled_pairs for pid in pair}
         bye_players = [registered_map[pid] for pid in player_ids if pid not in used]
     else:
         for a_id, b_id in combinations(player_ids, 2):

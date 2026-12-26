@@ -9,10 +9,11 @@
 from datetime import timedelta
 from hashlib import sha256
 
-from django.db.models import F, OuterRef, Q
+from django.db.models import Exists, F, OuterRef, Q
 
 from leave import models as leave_models
 from leave.models import LeaveRequest, LeaveStatus
+from matches.models import Fixture, claimable_fixture_q
 
 
 def has_native_original_start():
@@ -40,6 +41,17 @@ def active_leave_subquery():
     if has_native_original_start():
         qs = qs.filter(original_start=OuterRef("scheduled_at"))
     return qs
+
+
+def claimable_fixtures(now=None):
+    """统一的可认领主裁场次查询集（UC-12、UC-18）：
+    满足基础可认领条件，且不存在尚未调赛处理的获批请假缺席。
+    """
+    return (
+        Fixture.objects.filter(claimable_fixture_q(now))
+        .annotate(_has_active_leave=Exists(active_leave_subquery()))
+        .filter(_has_active_leave=False)
+    )
 
 
 def active_absent_user_ids(fixture):

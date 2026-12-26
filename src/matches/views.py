@@ -4,6 +4,7 @@ from django.contrib.auth.decorators import login_required
 from django.db.models import Exists
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from audit.services import client_ip
@@ -53,14 +54,27 @@ def tournament_list(request):
 @require_safe
 def tournament_detail(request, pk):
     user = request.user
+    now = timezone.now()
     tournament = get_object_or_404(catalog(user), pk=pk)
     can_manage = user.role in STAFF_ROLES
     schedules = _schedules(tournament)
-    schedule = schedules.filter(schedule_published=True) if tournament.published else schedules.none()
+    schedule = (
+        list(
+            schedules.filter(schedule_published=True).annotate(
+                approved_leave=Exists(active_leave_subquery())
+            )
+        )
+        if tournament.published
+        else []
+    )
+    for item in schedule:
+        item.can_claim = item.is_claimable(now) and not item.approved_leave
     results = list(published_results(tournament))
     managed_fixtures = ()
     if can_manage:
-        managed_fixtures = schedules.annotate(approved_leave=Exists(active_leave_subquery()))
+        managed_fixtures = list(schedules.annotate(approved_leave=Exists(active_leave_subquery())))
+        for item in managed_fixtures:
+            item.can_record_result_now = item.can_record_result(now)
     notices = ()
     if tournament.published:
         notices = list(
@@ -231,7 +245,13 @@ def schedule_publish(request, pk):
     fixture = get_object_or_404(Fixture.objects.select_related("tournament"), pk=pk)
     try:
         services.reject_target_state(request.POST)
-        services.publish_schedule(request.user, fixture, client_ip(request))
+        expected_revision = request.POST.get("revision", "")
+        services.publish_schedule(
+            request.user,
+            fixture,
+            client_ip(request),
+            expected_revision=expected_revision,
+        )
     except services.MatchError as exc:
         return _error(request, fixture.tournament, exc)
     return _done(request, fixture.tournament, f"第 {pk} 场赛程已发布。", id=pk, schedule_published=True)
@@ -248,7 +268,13 @@ def fixture_claim(request, pk):
         schedule_published=True,
     )
     try:
-        services.claim_fixture(request.user, fixture, client_ip(request))
+        expected_revision = request.POST.get("revision", "")
+        services.claim_fixture(
+            request.user,
+            fixture,
+            client_ip(request),
+            expected_revision=expected_revision,
+        )
     except services.MatchError as exc:
         return _error(request, fixture.tournament, exc, status=409)
     return _done(
@@ -268,6 +294,11 @@ def result_record(request, pk):
         Fixture.objects.select_related("tournament", "player_a", "player_b", "winner"),
         pk=pk,
     )
+    result_blocked_reason = ""
+    try:
+        services._check_result_fixture(fixture)
+    except services.MatchError as exc:
+        result_blocked_reason = str(exc)
     form = ResultForm(
         fixture,
         request.POST if request.method == "POST" else None,
@@ -302,6 +333,7 @@ def result_record(request, pk):
         "title": "登记赛果",
         "tournament": fixture.tournament,
         "fixture": fixture,
+        "result_blocked_reason": result_blocked_reason,
     }, status=400 if form.is_bound else 200)
 
 

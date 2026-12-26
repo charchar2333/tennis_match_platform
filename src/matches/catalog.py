@@ -1,7 +1,8 @@
 """从当前用户可见的赛事生成首页和赛事列表。"""
-from django.db.models import Case, Count, Exists, OuterRef, Q, Value, When
+from django.db.models import Case, Count, Exists, OuterRef, Q, Subquery, Value, When
 from django.utils import timezone
 
+from matches.leave_bridge import claimable_fixtures
 from matches.models import STAFF_ROLES, Registration, Tournament
 from org.models import Role
 
@@ -29,8 +30,9 @@ def catalog(user):
         mine = Registration.objects.filter(tournament_id=OuterRef("pk"), player=user)
         events = events.annotate(registered=Exists(mine))
     elif user.role == Role.REFEREE:
-        vacant = published & Q(fixtures__referee__isnull=True, fixtures__result_published=False)
-        events = events.annotate(vacancies=Count("fixtures", filter=vacant))
+        claimable_ids = claimable_fixtures(now).values("pk")
+        vacant = Q(published=True, fixtures__pk__in=Subquery(claimable_ids))
+        events = events.annotate(vacancies=Count("fixtures", filter=vacant, distinct=True))
     return events.order_by("-pk")
 
 

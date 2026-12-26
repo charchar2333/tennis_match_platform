@@ -121,7 +121,7 @@ class MatchWorkflowTests(TestCase):
         self.assertContains(page, "1 场可认领")
         self.assertEqual(page.context["tournaments"][0].schedule_count, 3)
         self.assertContains(self.event_page(), "认领主裁", count=1)
-        self.post("fixture-claim", fixture, {"return_to": "event"})
+        self.post("fixture-claim", fixture, {"return_to": "event", "revision": fixture.revision})
         self.assertNotContains(self.client.get(url, {"status": "vacant"}), self.event.name)
 
     def test_staff_form_explains_insufficient_roster(self):
@@ -134,7 +134,7 @@ class MatchWorkflowTests(TestCase):
 
     def test_publish_confirmation_preserves_reviewed_winner(self):
         self.client.force_login(self.staff)
-        fixture = self.fixture(winner=self.player_a)
+        fixture = self.fixture(winner=self.player_a, scheduled_at=timezone.now() - timedelta(hours=1))
         self.assertContains(self.event_page(), f'name="winner_id" value="{self.player_a.pk}"')
         Fixture.objects.filter(pk=fixture.pk).update(winner=self.player_b)
         response = self.post("publish-result", fixture, {
@@ -217,7 +217,7 @@ class MatchWorkflowTests(TestCase):
         fixture = self.event.fixtures.get()
         self.assertFalse(fixture.schedule_published)
         self.assertEqual(fixture.court, "一号场")
-        self.assertEqual(self.post("schedule-publish", fixture).status_code, 200)
+        self.assertEqual(self.post("schedule-publish", fixture, {"revision": fixture.revision}).status_code, 200)
         fixture.refresh_from_db()
         self.assertTrue(fixture.schedule_published)
 
@@ -244,39 +244,41 @@ class MatchWorkflowTests(TestCase):
         fixture = self.fixture()
         self.fixture(court="排除的场地", referee=self.reserve, scheduled_at=self.event.signup_end + timedelta(hours=1))
         self.client.force_login(self.referee)
-        self.assertEqual(self.post("fixture-claim", fixture).status_code, 200)
+        self.assertEqual(self.post("fixture-claim", fixture, {"revision": fixture.revision}).status_code, 200)
         page = self.client.get(reverse("my-fixtures"))
         self.assertContains(page, "一号场")
         self.assertNotContains(page, "排除的场地")
 
     def test_repeat_claim_never_changes_original_referee(self):
         fixture = self.fixture()
+        old_rev = fixture.revision
         self.client.force_login(self.referee)
-        self.assertEqual(self.post("fixture-claim", fixture).status_code, 200)
-        self.assertEqual(self.post("fixture-claim", fixture).status_code, 409)
+        self.assertEqual(self.post("fixture-claim", fixture, {"revision": old_rev}).status_code, 200)
+        self.assertEqual(self.post("fixture-claim", fixture, {"revision": old_rev}).status_code, 409)
         self.client.force_login(self.reserve)
-        self.assertEqual(self.post("fixture-claim", fixture).status_code, 409)
+        fixture.refresh_from_db()
+        self.assertEqual(self.post("fixture-claim", fixture, {"revision": fixture.revision}).status_code, 409)
         fixture.refresh_from_db()
         self.assertEqual(fixture.referee, self.referee)
         self.assertEqual(AuditLog.objects.filter(action="fixture_claim").count(), 1)
 
     def test_cannot_publish_before_registration_of_result(self):
         self.client.force_login(self.staff)
-        fixture = self.fixture()
-        self.assertEqual(self.post("publish-result", fixture, {"winner_id": self.player_a.pk}).status_code, 400)
+        fixture = self.fixture(scheduled_at=timezone.now() - timedelta(hours=1))
+        self.assertEqual(self.post("publish-result", fixture, {"winner_id": self.player_a.pk, "result_revision": fixture.revision}).status_code, 400)
         fixture.refresh_from_db()
         self.assertIsNone(fixture.winner_id)
 
     def test_schedule_must_be_published_before_result_recording(self):
         self.client.force_login(self.staff)
-        fixture = self.fixture(schedule_published=False)
+        fixture = self.fixture(schedule_published=False, scheduled_at=timezone.now() - timedelta(hours=1))
         self.assertEqual(self.post("result-record", fixture, {
             "winner_id": self.player_a.pk, "loser_id": self.player_b.pk,
         }).status_code, 400)
 
     def test_result_requires_two_actual_distinct_players(self):
         self.client.force_login(self.staff)
-        fixture = self.fixture()
+        fixture = self.fixture(scheduled_at=timezone.now() - timedelta(hours=1))
         for loser in (self.player_a, self.player_c):
             with self.subTest(loser=loser):
                 self.assertEqual(self.post("result-record", fixture, {
@@ -287,13 +289,23 @@ class MatchWorkflowTests(TestCase):
 
     def test_publish_result_once_and_audit_transition(self):
         self.client.force_login(self.manager)
-        fixture = self.fixture(winner=self.player_a)
+        fixture = self.fixture(
+            winner=self.player_a,
+            score_summary="6–4",
+            scheduled_at=timezone.now() - timedelta(hours=1),
+        )
         self.assertEqual(self.post("publish-result", fixture, {"result_revision": fixture.revision}, REMOTE_ADDR="192.0.2.12").status_code, 200)
         self.assertEqual(self.post("publish-result", fixture).status_code, 400)
         log = AuditLog.objects.get(action="result_publish")
         self.assertEqual(
-            (log.actor, log.ip, log.before_state, log.after_state),
-            (self.manager, "192.0.2.12", "unpublished", "published"),
+            (log.actor, log.target, log.ip, log.before_state, log.after_state),
+            (
+                self.manager,
+                f"场次 #{fixture.pk}",
+                "192.0.2.12",
+                "unpublished",
+                f"published fixture={fixture.pk} winner={self.player_a.pk} score=6–4",
+            ),
         )
 
     def test_standings_tie_and_event_isolation(self):
@@ -326,7 +338,8 @@ class MatchWorkflowTests(TestCase):
         url = reverse("fixture-edit", args=[self.event.pk, fixture.pk])
         revision = self.client.get(url).context["form"]["revision"].value()
         self.assertEqual(self.client.post(url, self.fixture_data(revision=revision)).status_code, 302)
-        self.assertEqual(self.post("schedule-publish", fixture).status_code, 200)
+        fixture.refresh_from_db()
+        self.assertEqual(self.post("schedule-publish", fixture, {"revision": fixture.revision}).status_code, 200)
         fixture.refresh_from_db()
         self.assertEqual(fixture.winner, self.player_a)
         self.client.force_login(self.player_a)
@@ -375,7 +388,10 @@ class MatchWorkflowTests(TestCase):
         revision = self.client.get(url).context["form"]["revision"].value()
         referee_client = Client()
         referee_client.force_login(self.referee)
-        self.assertEqual(referee_client.post(reverse("fixture-claim", args=[fixture.pk])).status_code, 200)
+        self.assertEqual(
+            referee_client.post(reverse("fixture-claim", args=[fixture.pk]), {"revision": fixture.revision}).status_code,
+            200,
+        )
         self.assertEqual(self.client.post(url, self.fixture_data(revision=revision)).status_code, 400)
         fixture.refresh_from_db()
         self.assertEqual(fixture.referee, self.referee)
@@ -385,7 +401,7 @@ class MatchWorkflowTests(TestCase):
         fixture = self.fixture()
         with patch("matches.services.record", side_effect=RuntimeError("审计写入失败")):
             with self.assertRaises(RuntimeError):
-                self.post("fixture-claim", fixture)
+                self.post("fixture-claim", fixture, {"revision": fixture.revision})
         fixture.refresh_from_db()
         self.assertIsNone(fixture.referee_id)
 
@@ -445,12 +461,14 @@ class MatchWorkflowTests(TestCase):
             self.assertEqual(self.post("tournament-register", self.event).status_code, 403)
 
     def test_security_target_state_is_rejected_in_record_and_publish(self):
-        fixture = self.fixture(winner=self.player_a)
+        fixture = self.fixture(winner=self.player_a, scheduled_at=timezone.now() - timedelta(hours=1))
         self.client.force_login(self.staff)
         self.assertEqual(self.post("result-record", fixture, {
             "winner_id": self.player_b.pk, "loser_id": self.player_a.pk, "result_published": "true",
         }).status_code, 400)
-        self.assertEqual(self.post("publish-result", fixture, {"status": "published"}).status_code, 400)
+        self.assertEqual(self.post("publish-result", fixture, {
+            "status": "published", "result_revision": fixture.revision,
+        }).status_code, 400)
         fixture.refresh_from_db()
         self.assertEqual(fixture.winner, self.player_a)
         self.assertFalse(fixture.result_published)
@@ -498,18 +516,20 @@ class ConcurrentClaimTests(TransactionTestCase):
             for role in (Role.PLAYER, Role.PLAYER, Role.REFEREE, Role.REFEREE)
         ]
         fixture = Fixture.objects.create(
-            tournament=tournament, player_a=users[0], player_b=users[1], schedule_published=True,
+            tournament=tournament, player_a=users[0], player_b=users[1],
+            scheduled_at=now + timedelta(hours=2), court="并发一号场", schedule_published=True,
         )
         clients = [Client(), Client()]
         for client, referee in zip(clients, users[2:]):
             client.force_login(referee)
         gate = Barrier(2)
         url = reverse("fixture-claim", args=[fixture.pk])
+        revision = fixture.revision
 
         def claim(client):
             try:
                 gate.wait(timeout=10)
-                return client.post(url).status_code
+                return client.post(url, {"revision": revision}).status_code
             finally:
                 connections.close_all()
 

@@ -1,5 +1,6 @@
 import http.client
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -169,6 +170,12 @@ def exercise(port, password):
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(arrange, (staff, manager))) == [302, 400]
 
+    def form_field(page, action_path, field_name):
+        pattern = rf'<form[^>]*action="{re.escape(action_path)}"[^>]*>(.*?)</form>'
+        match = re.search(pattern, page, re.S)
+        assert match, (action_path, field_name)
+        return Inputs(match.group(1)).fields[field_name]
+
     # 同一对选手在 60 分钟间隔内排第二场被拒绝，间隔 2 小时后成功
     staff.post(event + "fixtures/new/", {**data, "court": "演示二号场"}, expected=400)
     staff.post(event + "fixtures/new/", {
@@ -176,16 +183,24 @@ def exercise(port, password):
         "court": "演示二号场",
         "scheduled_at": stamp(now + timedelta(days=2, hours=2)),
     })
+    # 另建一场已开赛完赛的演示场次（第 3 场），用于验证赛果登记与积分榜
+    staff.post(event + "fixtures/new/", {
+        **data,
+        "court": "演示三号场",
+        "scheduled_at": stamp(now - timedelta(hours=2)),
+    })
     assert "演示一号场" not in a.get(event)
-    for fixture in (1, 2):
-        staff.post(f"/matches/fixtures/{fixture}/schedule/", {"return_to": "event"})
+    for fixture in (1, 2, 3):
+        pub_rev = form_field(staff.get(event), f"/matches/fixtures/{fixture}/schedule/", "revision")
+        staff.post(f"/matches/fixtures/{fixture}/schedule/", {"return_to": "event", "revision": pub_rev})
 
-    # 4. 双裁判并发认领同一场（仅一人成功）
+    # 4. 双裁判并发认领同一场（仅一人成功，携带页面 revision）
+    claim_rev_1 = form_field(refs["ref_a"].get(event), "/matches/fixtures/1/claim/", "revision")
     gate = Barrier(2)
 
     def claim(name):
         gate.wait(timeout=10)
-        return name, refs[name].post("/matches/fixtures/1/claim/", expected=None)[0]
+        return name, refs[name].post("/matches/fixtures/1/claim/", {"revision": claim_rev_1}, expected=None)[0]
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         claims = dict(pool.map(claim, refs))
@@ -193,15 +208,20 @@ def exercise(port, password):
     winner_ref = next(name for name, status in claims.items() if status == 200)
     assert "演示一号场" in refs[winner_ref].get("/matches/fixtures/mine/")
 
-    # 5. 比分登记、版本确认与单打积分榜（R04）
+    # 5. 未开赛场次拒绝登记赛果；已开赛第 3 场完成比分登记、版本确认与单打积分榜（R04）
     staff.post("/matches/fixtures/1/result/", {
+        "winner_id": 3,
+        "loser_id": 4,
+        "score_summary": "6–4, 6–3",
+    }, expected=400)
+    staff.post("/matches/fixtures/3/result/", {
         "winner_id": 3,
         "loser_id": 4,
         "score_summary": "6–4, 6–3",
     })
     assert "<td>demo_player_a</td><td>1</td>" not in a.get(event)
-    reviewed = Inputs(staff.get(event)).fields["result_revision"]
-    staff.post("/matches/fixtures/1/publish/", {
+    reviewed = form_field(staff.get(event), "/matches/fixtures/3/publish/", "result_revision")
+    staff.post("/matches/fixtures/3/publish/", {
         "return_to": "event",
         "winner_id": 3,
         "result_revision": reviewed,
@@ -212,7 +232,8 @@ def exercise(port, password):
     assert "<td>demo_player_b</td><td>0</td>" in event_html
 
     # 6. 请假获批、离线赛事助手查询与调赛
-    refs["ref_a"].post("/matches/fixtures/2/claim/", {"return_to": "event"})
+    claim_rev_2 = form_field(refs["ref_a"].get(event), "/matches/fixtures/2/claim/", "revision")
+    refs["ref_a"].post("/matches/fixtures/2/claim/", {"return_to": "event", "revision": claim_rev_2})
     refs["ref_a"].post("/leave/apply/", {"fixture_id": 2, "reason": "课程时间冲突"})
     assert "课程时间冲突" in manager.get("/leave/")
     manager.post("/leave/1/review/", {"action": "approve"})

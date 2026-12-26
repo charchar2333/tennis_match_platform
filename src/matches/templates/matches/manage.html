@@ -32,22 +32,26 @@
           {% endif %}
           <a class="link" href="{% url 'fixture-edit' tournament.pk fixture.pk %}">调整场次</a>
           {% if fixture.schedule_published %}
-            <a class="button secondary" href="{% url 'result-record' fixture.pk %}">{% if fixture.winner %}修改赛果{% else %}登记赛果{% endif %}</a>
-            {% if fixture.winner %}
-              <form method="post" action="{% url 'publish-result' fixture.pk %}"
-                    data-confirm="第 {{ fixture.pk }} 场（{{ fixture.player_a }} 对 {{ fixture.player_b }}），胜方 {{ fixture.winner }}、负方 {{ fixture.loser }}，比分 {{ fixture.score_summary|default:'未填比分' }}。发布后立即计入积分，不能再修改赛果或调整场次。">
-                {% csrf_token %}
-                <input type="hidden" name="return_to" value="event">
-                <input type="hidden" name="winner_id" value="{{ fixture.winner_id }}">
-                <input type="hidden" name="result_revision" value="{{ fixture.revision }}">
-                <button>发布赛果</button>
-              </form>
-              <strong class="pending">{{ fixture.winner }} 胜 {{ fixture.loser }}{% if fixture.score_summary %}（{{ fixture.score_summary }}）{% endif %}</strong>
+            {% if fixture.can_record_result_now %}
+              <a class="button secondary" href="{% url 'result-record' fixture.pk %}">{% if fixture.winner %}修改赛果{% else %}登记赛果{% endif %}</a>
+              {% if fixture.winner %}
+                <form method="post" action="{% url 'publish-result' fixture.pk %}"
+                      data-confirm="请确认第 {{ fixture.pk }} 场（{{ fixture.player_a }} 对 {{ fixture.player_b }}）已完赛，胜方 {{ fixture.winner }}、负方 {{ fixture.loser }}，比分 {{ fixture.score_summary|default:'未填比分' }}。发布后立即计入积分，不能再修改赛果或调整场次。">
+                  {% csrf_token %}
+                  <input type="hidden" name="return_to" value="event">
+                  <input type="hidden" name="winner_id" value="{{ fixture.winner_id }}">
+                  <input type="hidden" name="result_revision" value="{{ fixture.revision }}">
+                  <button>发布赛果</button>
+                </form>
+                <strong class="pending">{{ fixture.winner }} 胜 {{ fixture.loser }}{% if fixture.score_summary %}（{{ fixture.score_summary }}）{% endif %}</strong>
+              {% endif %}
+            {% else %}
+              <span class="meta">未到开赛时间，开赛完赛后可登记赛果</span>
             {% endif %}
           {% else %}
             <form method="post" action="{% url 'schedule-publish' fixture.pk %}"
                   data-confirm="第 {{ fixture.pk }} 场，{{ fixture.player_a }} 对 {{ fixture.player_b }}，{{ fixture.scheduled_at|date:'Y-m-d H:i' }}，{{ fixture.court }}。发布后所有登录用户可查看。">
-              {% csrf_token %}<input type="hidden" name="return_to" value="event"><button>发布赛程</button>
+              {% csrf_token %}<input type="hidden" name="return_to" value="event"><input type="hidden" name="revision" value="{{ fixture.revision }}"><button>发布赛程</button>
             </form>
           {% endif %}
         {% endif %}
