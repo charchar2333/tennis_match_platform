@@ -10,7 +10,7 @@ from guide.models import GuideCategory, GuideEntry
 from leave.models import LeaveRequest, LeaveStatus
 from matches.catalog import catalog
 from matches.leave_bridge import active_leave_subquery, effective_start_expr
-from matches.models import STAFF_ROLES, Fixture, Registration
+from matches.models import STAFF_ROLES, Fixture, Registration, claimable_fixture_q
 from org.models import Role
 
 PHASE_LABELS = {
@@ -92,30 +92,17 @@ def tool_visible_tournaments(user, *, open_only=False, asking_claim=False):
             "url": reverse("tournament-detail", args=[event.pk]),
         }
         if user.role == Role.REFEREE or asking_claim:
-            vacant_count = (
-                Fixture.objects.filter(
-                    tournament=event,
-                    tournament__published=True,
-                    schedule_published=True,
-                    result_published=False,
-                    referee__isnull=True,
-                )
-                .filter(Q(scheduled_at__isnull=True) | Q(scheduled_at__gte=now))
-                .count()
-            )
+            vacant_count = Fixture.objects.filter(
+                claimable_fixture_q(now),
+                tournament=event,
+            ).count()
             row["unassigned_referee_matches"] = vacant_count
         rows.append(row)
 
     claimable_fixtures = []
     if asking_claim or user.role == Role.REFEREE:
         vacant_qs = (
-            Fixture.objects.filter(
-                tournament__published=True,
-                schedule_published=True,
-                result_published=False,
-                referee__isnull=True,
-            )
-            .filter(Q(scheduled_at__isnull=True) | Q(scheduled_at__gte=now))
+            Fixture.objects.filter(claimable_fixture_q(now))
             .annotate(needs_adjustment=Exists(active_leave_subquery()))
             .filter(needs_adjustment=False)
             .select_related("tournament", "player_a", "player_b")
@@ -212,13 +199,7 @@ def tool_personal_schedule(user):
             .order_by("scheduled_at", "pk")[:10]
         )
         vacant = list(
-            Fixture.objects.filter(
-                referee__isnull=True,
-                tournament__published=True,
-                schedule_published=True,
-                result_published=False,
-                scheduled_at__gte=now,
-            )
+            Fixture.objects.filter(claimable_fixture_q(now))
             .annotate(needs_adjustment=Exists(active_leave_subquery()))
             .filter(needs_adjustment=False)
             .select_related("tournament", "player_a", "player_b")

@@ -1,13 +1,26 @@
 """报名范围、报名时段、赛制说明、比分确认（R04）与排赛/缺席冲突复核（R02、R03）。主责：周启泰。"""
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from assistant.tools import tool_personal_schedule, tool_visible_tournaments
+from audit.models import AuditLog
 from leave.models import LeaveRequest, LeaveStatus
+from matches.catalog import catalog
 from matches.models import Fixture, Registration, Tournament
-from matches.services import MatchError, RegistrationError, claim_fixture, register_player, save_fixture
+from matches.ranking import standings
+from matches.services import (
+    MatchError,
+    RegistrationError,
+    claim_fixture,
+    publish_result,
+    record_result,
+    register_player,
+    save_fixture,
+)
 from org.models import Role, User, WorkGroup
 
 
@@ -102,7 +115,7 @@ class MatchFlowTests(TestCase):
             tournament=self.open_event,
             player_a=self.player,
             player_b=self.other,
-            scheduled_at=timezone.now() + timedelta(hours=3),
+            scheduled_at=timezone.now() - timedelta(hours=1),
             court="一号场",
             schedule_published=True,
         )
@@ -301,3 +314,196 @@ class MatchFlowTests(TestCase):
         for lv in (leave_player, leave_ref, leave_other):
             lv.refresh_from_db()
             self.assertEqual(lv.status, LeaveStatus.APPROVED)
+
+    def test_unstarted_fixture_blocks_result_record_and_publish(self):
+        future_start = (timezone.now() + timedelta(days=1)).replace(microsecond=0)
+        fixture = Fixture.objects.create(
+            tournament=self.open_event,
+            player_a=self.player,
+            player_b=self.other,
+            scheduled_at=future_start,
+            court="一号场",
+            schedule_published=True,
+        )
+        self.client.force_login(self.staff)
+        detail = self.client.get(reverse("tournament-detail", args=[self.open_event.pk]))
+        self.assertContains(detail, "未到开赛时间")
+        self.assertNotContains(detail, reverse("result-record", args=[fixture.pk]))
+
+        get_form = self.client.get(reverse("result-record", args=[fixture.pk]))
+        self.assertContains(get_form, "尚未到达开赛时间")
+
+        rec_resp = self.client.post(
+            reverse("result-record", args=[fixture.pk]),
+            {"winner_id": self.player.pk, "loser_id": self.other.pk, "score_summary": "6–4"},
+        )
+        self.assertEqual(rec_resp.status_code, 400)
+        self.assertContains(rec_resp, "尚未到达开赛时间", status_code=400)
+        fixture.refresh_from_db()
+        self.assertIsNone(fixture.winner_id)
+        self.assertFalse(AuditLog.objects.filter(action="result_record").exists())
+
+        # 即使存在预置胜者，未开赛也不得发布赛果或计入积分榜
+        Fixture.objects.filter(pk=fixture.pk).update(winner=self.player, score_summary="6–4")
+        fixture.refresh_from_db()
+        pub_resp = self.client.post(
+            reverse("publish-result", args=[fixture.pk]),
+            {"winner_id": self.player.pk, "result_revision": fixture.revision},
+        )
+        self.assertEqual(pub_resp.status_code, 400)
+        fixture.refresh_from_db()
+        self.assertFalse(fixture.result_published)
+        self.assertEqual(list(standings(Fixture.objects.filter(tournament=self.open_event, result_published=True))), [])
+        self.assertFalse(AuditLog.objects.filter(action="result_publish").exists())
+
+        # 开赛后允许登记并发布赛果
+        Fixture.objects.filter(pk=fixture.pk).update(scheduled_at=timezone.now() - timedelta(minutes=30))
+        fixture.refresh_from_db()
+        record_result(self.staff, fixture, self.player, self.other, {}, "127.0.0.1", score_summary="6–4")
+        fixture.refresh_from_db()
+        publish_result(self.staff, fixture, self.player, {}, "127.0.0.1")
+        fixture.refresh_from_db()
+        self.assertTrue(fixture.result_published)
+
+    def test_stale_page_cannot_publish_or_claim_modified_fixture(self):
+        for p in (self.player, self.other):
+            Registration.objects.create(tournament=self.open_event, player=p)
+        start = (timezone.now() + timedelta(days=2)).replace(microsecond=0)
+        fixture = save_fixture(
+            self.staff, self.open_event,
+            player_a=self.player, player_b=self.other, referee=None,
+            court="1号场", scheduled_at=start,
+        )
+        stale_pub_rev = fixture.revision
+
+        # 另一人改到 2 号场后，旧页面携带旧版本或缺失版本均不得发布
+        save_fixture(
+            self.staff, self.open_event,
+            player_a=self.player, player_b=self.other, referee=None,
+            court="2号场", scheduled_at=start, fixture=fixture,
+        )
+        self.client.force_login(self.staff)
+        for payload in ({"revision": stale_pub_rev}, {}):
+            resp = self.client.post(reverse("schedule-publish", args=[fixture.pk]), payload)
+            self.assertEqual(resp.status_code, 400)
+        fixture.refresh_from_db()
+        self.assertFalse(fixture.schedule_published)
+        self.assertFalse(AuditLog.objects.filter(action="schedule_publish").exists())
+
+        # 用最新版本号发布成功
+        ok_pub = self.client.post(
+            reverse("schedule-publish", args=[fixture.pk]),
+            {"revision": fixture.revision},
+        )
+        self.assertEqual(ok_pub.status_code, 200)
+        fixture.refresh_from_db()
+        self.assertTrue(fixture.schedule_published)
+        stale_claim_rev = fixture.revision
+
+        # 裁判看到 2 号场，随后工作人员改到 3 号场 -> 旧页认领必须被拒，无占位与成功审计
+        save_fixture(
+            self.staff, self.open_event,
+            player_a=self.player, player_b=self.other, referee=None,
+            court="3号场", scheduled_at=start, fixture=fixture,
+        )
+        self.client.force_login(self.referee)
+        for payload in ({"revision": stale_claim_rev}, {}):
+            resp = self.client.post(reverse("fixture-claim", args=[fixture.pk]), payload)
+            self.assertEqual(resp.status_code, 409)
+        fixture.refresh_from_db()
+        self.assertIsNone(fixture.referee_id)
+        self.assertFalse(AuditLog.objects.filter(action="fixture_claim").exists())
+
+        # 刷新获取最新版本后认领成功
+        ok_claim = self.client.post(
+            reverse("fixture-claim", args=[fixture.pk]),
+            {"revision": fixture.revision},
+        )
+        self.assertEqual(ok_claim.status_code, 200)
+        fixture.refresh_from_db()
+        self.assertEqual(fixture.referee, self.referee)
+        self.assertEqual(AuditLog.objects.filter(action="fixture_claim").count(), 1)
+
+    def test_claimable_consistency_across_catalog_detail_assistant_and_claim(self):
+        anchor = timezone.now().replace(microsecond=0)
+        fixture = Fixture.objects.create(
+            tournament=self.open_event,
+            player_a=self.player,
+            player_b=self.other,
+            referee=None,
+            court="中心场",
+            scheduled_at=anchor,
+            schedule_published=True,
+            result_published=False,
+        )
+        self.client.force_login(self.referee)
+
+        # 开赛前、开赛时刻均可认领；开赛后不可认领
+        for check_now, expect_claimable in (
+            (anchor - timedelta(minutes=10), True),
+            (anchor, True),
+            (anchor + timedelta(minutes=1), False),
+        ):
+            with self.subTest(check_now=check_now, expect_claimable=expect_claimable):
+                with patch("matches.models.timezone.now", return_value=check_now), \
+                     patch("matches.catalog.timezone.now", return_value=check_now), \
+                     patch("matches.views.timezone.now", return_value=check_now), \
+                     patch("matches.services.timezone.now", return_value=check_now), \
+                     patch("assistant.tools.timezone.now", return_value=check_now):
+                    cat_row = catalog(self.referee).get(pk=self.open_event.pk)
+                    self.assertEqual(cat_row.vacancies, 1 if expect_claimable else 0)
+
+                    detail = self.client.get(reverse("tournament-detail", args=[self.open_event.pk]))
+                    has_btn = reverse("fixture-claim", args=[fixture.pk]) in detail.content.decode("utf-8")
+                    self.assertEqual(has_btn, expect_claimable)
+
+                    asst_sched = tool_personal_schedule(self.referee)
+                    self.assertEqual(len(asst_sched["vacant"]), 1 if expect_claimable else 0)
+                    asst_events = tool_visible_tournaments(self.referee, asking_claim=True)
+                    self.assertEqual(len(asst_events["claimable_fixtures"]), 1 if expect_claimable else 0)
+
+                    if not expect_claimable:
+                        post_resp = self.client.post(
+                            reverse("fixture-claim", args=[fixture.pk]),
+                            {"revision": fixture.revision},
+                        )
+                        self.assertEqual(post_resp.status_code, 409)
+
+        # 开赛时刻实际认领成功后，各入口全部清零
+        with patch("matches.models.timezone.now", return_value=anchor), \
+             patch("matches.catalog.timezone.now", return_value=anchor), \
+             patch("matches.views.timezone.now", return_value=anchor), \
+             patch("matches.services.timezone.now", return_value=anchor), \
+             patch("assistant.tools.timezone.now", return_value=anchor):
+            ok_resp = self.client.post(
+                reverse("fixture-claim", args=[fixture.pk]),
+                {"revision": fixture.revision},
+            )
+            self.assertEqual(ok_resp.status_code, 200)
+            self.assertEqual(catalog(self.referee).get(pk=self.open_event.pk).vacancies, 0)
+            detail = self.client.get(reverse("tournament-detail", args=[self.open_event.pk]))
+            self.assertNotIn(reverse("fixture-claim", args=[fixture.pk]), detail.content.decode("utf-8"))
+            self.assertEqual(len(tool_personal_schedule(self.referee)["vacant"]), 0)
+
+    def test_result_publish_audit_records_target_winner_and_score_across_matches(self):
+        past = timezone.now() - timedelta(hours=2)
+        f1 = Fixture.objects.create(
+            tournament=self.open_event, player_a=self.player, player_b=self.other,
+            scheduled_at=past, court="一号场", schedule_published=True,
+            winner=self.player, score_summary="6–4, 6–2",
+        )
+        f2 = Fixture.objects.create(
+            tournament=self.open_event, player_a=self.third, player_b=self.fourth,
+            scheduled_at=past + timedelta(minutes=10), court="二号场", schedule_published=True,
+            winner=self.fourth, score_summary="7–6, 6–3",
+        )
+        publish_result(self.staff, f1, self.player, {}, "127.0.0.1")
+        publish_result(self.staff, f2, self.fourth, {}, "127.0.0.1")
+        logs = list(AuditLog.objects.filter(action="result_publish", actor=self.staff).order_by("pk"))
+        self.assertEqual(len(logs), 2)
+        self.assertEqual(logs[0].target, f"场次 #{f1.pk}")
+        self.assertEqual(logs[0].before_state, "unpublished")
+        self.assertEqual(logs[0].after_state, f"published fixture={f1.pk} winner={self.player.pk} score=6–4, 6–2")
+        self.assertEqual(logs[1].target, f"场次 #{f2.pk}")
+        self.assertEqual(logs[1].before_state, "unpublished")
+        self.assertEqual(logs[1].after_state, f"published fixture={f2.pk} winner={self.fourth.pk} score=7–6, 6–3")

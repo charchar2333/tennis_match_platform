@@ -3,10 +3,28 @@ from hashlib import sha256
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 from org.models import Role
 
 STAFF_ROLES = (Role.MANAGER, Role.STAFF)
+
+
+def claimable_fixture_q(now=None, prefix="", *, include_tournament=True):
+    """统一的可认领主裁场次查询条件（UC-12、UC-18）：
+    赛事已发布、赛程已发布、赛果未发布、主裁空缺，且已设定开赛时间且尚未超过开赛时刻（含开赛时刻）。
+    """
+    current = now if now is not None else timezone.now()
+    criteria = {
+        f"{prefix}schedule_published": True,
+        f"{prefix}result_published": False,
+        f"{prefix}referee__isnull": True,
+        f"{prefix}scheduled_at__isnull": False,
+        f"{prefix}scheduled_at__gte": current,
+    }
+    if include_tournament:
+        criteria[f"{prefix}tournament__published"] = True
+    return models.Q(**criteria)
 
 
 class Tournament(models.Model):
@@ -133,3 +151,24 @@ class Fixture(models.Model):
         if self.winner_id == self.player_b_id:
             return self.player_a
         return None
+
+    def is_claimable(self, now=None):
+        current = now if now is not None else timezone.now()
+        return bool(
+            self.tournament.published
+            and self.schedule_published
+            and not self.result_published
+            and self.referee_id is None
+            and self.scheduled_at is not None
+            and self.scheduled_at >= current
+        )
+
+    def can_record_result(self, now=None):
+        current = now if now is not None else timezone.now()
+        return bool(
+            self.tournament.published
+            and self.schedule_published
+            and not self.result_published
+            and self.scheduled_at is not None
+            and self.scheduled_at <= current
+        )

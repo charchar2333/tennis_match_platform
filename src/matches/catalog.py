@@ -2,7 +2,7 @@
 from django.db.models import Case, Count, Exists, OuterRef, Q, Value, When
 from django.utils import timezone
 
-from matches.models import STAFF_ROLES, Registration, Tournament
+from matches.models import STAFF_ROLES, Registration, Tournament, claimable_fixture_q
 from org.models import Role
 
 
@@ -29,7 +29,9 @@ def catalog(user):
         mine = Registration.objects.filter(tournament_id=OuterRef("pk"), player=user)
         events = events.annotate(registered=Exists(mine))
     elif user.role == Role.REFEREE:
-        vacant = published & Q(fixtures__referee__isnull=True, fixtures__result_published=False)
+        vacant = Q(published=True) & claimable_fixture_q(
+            now, prefix="fixtures__", include_tournament=False
+        )
         events = events.annotate(vacancies=Count("fixtures", filter=vacant))
     return events.order_by("-pk")
 

@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from audit.services import record
 from matches.leave_bridge import has_approved_leave_conflict
-from matches.models import STAFF_ROLES, Fixture, Registration, Tournament
+from matches.models import STAFF_ROLES, Fixture, Registration, Tournament, claimable_fixture_q
 from org.models import Role, User
 from org.permissions import require_role
 
@@ -246,51 +246,67 @@ def save_fixture(
     return fixture
 
 
-def publish_schedule(staff, fixture, ip=None):
+def publish_schedule(staff, fixture, ip=None, *, expected_revision=None):
     require_role(staff, *STAFF_ROLES)
+    fixture.refresh_from_db()
+    if expected_revision is not None and expected_revision != fixture.revision:
+        raise MatchError("场次信息已更新，请刷新页面核对最新安排后再发布")
+    if fixture.schedule_published:
+        raise MatchError("赛程已更新或已发布")
     _validate_schedule(
         fixture.tournament, fixture.player_a, fixture.player_b, fixture.referee,
         fixture.court, fixture.scheduled_at,
     )
     with transaction.atomic():
-        if fixture.schedule_published or not _unchanged_schedule(fixture).update(schedule_published=True):
+        if not _unchanged_schedule(fixture).filter(schedule_published=False).update(schedule_published=True):
             raise MatchError("赛程已更新或已发布")
         updated = Fixture.objects.get(pk=fixture.pk)
         _check_conflicts(updated)
         record(
-            actor=staff, action="schedule_publish", ip=ip,
+            actor=staff, action="schedule_publish", target=f"场次 #{fixture.pk}", ip=ip,
             before="draft", after=f"fixture={fixture.pk} published",
         )
     fixture.refresh_from_db()
 
 
-@transaction.atomic
-def claim_fixture(referee, fixture, ip=None):
+def claim_fixture(referee, fixture, ip=None, *, expected_revision=None):
     require_role(referee, Role.REFEREE)
-    if fixture.scheduled_at is not None and fixture.scheduled_at < timezone.now():
+    fixture.refresh_from_db()
+    now = timezone.now()
+    if expected_revision is not None and expected_revision != fixture.revision:
+        if fixture.referee_id is not None:
+            raise MatchError("该场次已被认领，请刷新页面")
+        raise MatchError("场次安排已更新，请刷新页面核对最新时间与场地后再认领")
+    if fixture.scheduled_at is None:
+        raise MatchError("该场次尚未设定开赛时间，暂不可认领")
+    if fixture.scheduled_at < now:
         raise MatchError("该场次已开赛，不能再认领执裁")
-    claimed = Fixture.objects.filter(
-        pk=fixture.pk,
-        tournament__published=True,
-        schedule_published=True,
-        result_published=False,
-        referee__isnull=True,
-    ).update(referee=referee)
-    if not claimed:
+    if not fixture.is_claimable(now):
         raise MatchError("该场次目前不可认领")
-    updated = Fixture.objects.get(pk=fixture.pk)
-    _check_conflicts(updated)
-    record(
-        actor=referee, action="fixture_claim", ip=ip,
-        before="unassigned", after=f"fixture={fixture.pk} referee={referee.pk}",
-    )
+    with transaction.atomic():
+        claimed = _unchanged_schedule(fixture).filter(
+            claimable_fixture_q(now),
+        ).update(referee=referee)
+        if not claimed:
+            raise MatchError("该场次已更新或已被认领，请刷新后重试")
+        updated = Fixture.objects.get(pk=fixture.pk)
+        _check_conflicts(updated)
+        record(
+            actor=referee, action="fixture_claim", target=f"场次 #{fixture.pk}", ip=ip,
+            before="unassigned", after=f"fixture={fixture.pk} referee={referee.pk}",
+        )
 
 
-def _check_result_fixture(fixture):
+def _check_result_fixture(fixture, now=None):
     if not fixture.tournament.published or not fixture.schedule_published:
         raise MatchError("请先发布赛程")
     if fixture.result_published:
         raise MatchError("赛果已发布")
+    if fixture.scheduled_at is None:
+        raise MatchError("请先设定有效的开赛时间，待比赛开始并确认完赛后再登记或发布赛果")
+    current = now if now is not None else timezone.now()
+    if fixture.scheduled_at > current:
+        raise MatchError("该场次尚未到达开赛时间，请待比赛开始并确认完赛后再登记或发布赛果")
 
 
 def record_result(staff, fixture, winner, loser, payload, ip, score_summary=""):
@@ -310,7 +326,14 @@ def record_result(staff, fixture, winner, loser, payload, ip, score_summary=""):
         after = f"fixture={fixture.pk} winner={winner.pk} loser={loser.pk}"
         if clean_score:
             after = f"{after} score={clean_score}"
-        record(actor=staff, action="result_record", ip=ip, before="unpublished", after=after)
+        record(
+            actor=staff,
+            action="result_record",
+            target=f"场次 #{fixture.pk}",
+            ip=ip,
+            before="unpublished",
+            after=after,
+        )
 
 
 def publish_result(staff, fixture, winner, payload, ip):
@@ -327,6 +350,13 @@ def publish_result(staff, fixture, winner, payload, ip):
         after = f"published fixture={fixture.pk} winner={fixture.winner_id}"
         if fixture.score_summary:
             after = f"{after} score={fixture.score_summary}"
-        record(actor=staff, action="result_publish", ip=ip, before="unpublished", after="published")
+        record(
+            actor=staff,
+            action="result_publish",
+            target=f"场次 #{fixture.pk}",
+            ip=ip,
+            before="unpublished",
+            after=after,
+        )
     fixture.result_published = True
     return fixture
