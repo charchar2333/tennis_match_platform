@@ -1,32 +1,44 @@
 @startuml deployment
-title 部署草图
+title 校内网球赛事管理平台部署图（V1.0 定稿）
 skinparam shadowing false
 skinparam defaultFontName Microsoft YaHei
 skinparam dpi 130
 
-actor "浏览器" as Browser
+actor "管理员 / 评审浏览器\n（桌面 & 移动端）" as Browser
 
-node "本机演示（本阶段可运行）" as Dev {
-  artifact "Django\nDEBUG 默认关闭\nCSRF、CSP、口令哈希" as App
-  database "SQLite 文件" as SQL
-  App --> SQL : ORM
+node "本地调试主机（Windows / macOS）" as Local {
+  artifact "SSH 端口转发隧道\nconnect-huawei-web.ps1\n127.0.0.1:8000 -> 远端 127.0.0.1:8000" as Tunnel
 }
 
-node "部署目标（本阶段不实施）" as Prod {
-  node "反向代理" as Proxy
-  artifact "Django\nDEBUG=False" as App2
-  database "MySQL\n仅内网" as MY
-  Proxy --> App2 : 内网 HTTP
-  App2 --> MY : ORM
+node "华为云服务器 ECS（Ubuntu 22.04.5 LTS，114.116.xxx.xxx）" as ECS {
+  artifact "sshd（TCP 22）\n每日轮换口令认证" as SSHD
+  artifact "Nginx / Caddy（可选 HTTPS 443）\nTLS 终止 + /static/ 静态资源 + 转发头" as Proxy
+  artifact "systemd: tennis-platform.service\nDjango 5.2.20 / Waitress WSGI\n监听 127.0.0.1:8000（不暴露公网）" as App
+  artifact "环境配置文件\n/etc/tennis_match_platform.env\n（chmod 600，不入 Git 仓库）" as Env
+  database "业务与审计库\n/var/lib/tennis_match_platform/demo.sqlite3\n（生产可切换内网 MySQL）" as DB
+  artifact "备份与回滚脚本\nSQLite 定时快照 + Git 版本回退" as Backup
 }
 
-Browser --> App : 本机 HTTP
-Browser --> Proxy : HTTPS
+cloud "阿里云 MaaS 公开问答接口（可选）\nHTTPS 443 /apps/anthropic/v1/messages\ndeepseek-v4.1-flash-1214" as AI
 
-note bottom of Prod
-  HTTPS、SECURE_SSL_REDIRECT
-  与只信任本机代理的来源 IP
-  在部署阶段打开。
+Browser --> Tunnel : HTTP 127.0.0.1:8000\n（演示与联调路径）
+Tunnel --> SSHD : SSH 加密隧道（TCP 22）
+SSHD --> App : 回环转发 127.0.0.1:8000
+
+Browser ..> Proxy : HTTPS 443（正式域名启用）
+Proxy ..> App : 回环 HTTP（X-Forwarded-Proto: https）
+
+App --> Env : 启动加载密钥与开关
+App --> DB : Django ORM 参数化读写
+App --> AI : HTTPS 443（仅公开网球问答，25s 超时回退）
+Backup ..> DB : 离线热备与回滚还原
+
+note bottom of ECS
+  安全边界说明：
+  1. 应用仅绑定 127.0.0.1:8000，不向公网直接暴露调试端口；
+  2. 正式上线切换 config.deploy_settings（DEBUG=False、
+     SECURE_SSL_REDIRECT、SESSION/CSRF_COOKIE_SECURE、HSTS）；
+  3. 密钥与 API Token 仅存 /etc/tennis_match_platform.env（600 权限）。
 end note
 
 @enduml

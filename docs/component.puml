@@ -1,48 +1,71 @@
 @startuml component
-title 组件图
+title 校内网球赛事管理平台组件图（V1.0 定稿）
 skinparam shadowing false
 skinparam componentStyle rectangle
 skinparam defaultFontName Microsoft YaHei
 skinparam dpi 130
 
-actor "浏览器" as Browser
+actor "浏览器\n（桌面 / 手机）" as Browser
+cloud "外部公开问答模型\n（Anthropic Messages API，可选）" as LLM
 
-package "校内网球赛事管理平台" {
-  component "accounts\n认证与会话" as Accounts
-  component "org\n工作组与角色" as Org
-  component "matches\n赛事、报名、赛果" as Matches
-  component "notice\n公告" as Notice
-  component "leave\n请假" as Leave
-  component "audit\n审计" as Audit
-  component "ORM" as ORM
+package "校内网球赛事管理平台（Django 5.2 工程）" {
+  component "accounts\n登录、注册、改密与锁定" as Accounts
+  component "org\n工作组、人员档案与角色权限" as Org
+  component "matches\n单打赛事、报名、排赛、认领、赛果与积分" as Matches
+  component "notice\n赛事公告发布、编辑与撤回" as Notice
+  component "guide\n已核实网球社指南" as Guide
+  component "leave\n请假快照、本组审批与站内通知" as Leave
+  component "assistant\n赛事问答、排赛草案、调赛建议与安全护栏" as Assistant
+  component "audit\n只追加审计日志与多条件查询" as Audit
+  component "Django ORM\n参数化数据访问层" as ORM
 }
 
-database "演示：SQLite\n目标：MySQL" as DB
+database "SQLite（演示库）\nMySQL（生产目标库）" as DB
 
-Browser --> Accounts : 登录与后续请求
-Org --> Accounts : 当前用户
-Matches --> Org : 角色
+Browser --> Accounts : 登录 / 注册 / 改密
+Browser --> Matches : 赛事与赛程
+Browser --> Notice : 公告浏览与管理
+Browser --> Guide : 社团指南
+Browser --> Leave : 请假与审批
+Browser --> Assistant : 问答与草案确认
+Browser --> Org : 组织与角色维护
+Browser --> Audit : 管理人员审计查询
+
+Accounts --> Org : 用户模型
+Matches --> Org : 角色权限
+Matches --> Leave : 请假缺席桥接
+Notice --> Org : 角色权限
+Notice --> Matches : 关联赛事
+Guide --> Org : 角色权限
 Leave --> Org : 角色与工作组
-Notice --> Org : 发布者
-Accounts --> Audit : 登录留痕
-Leave --> Audit : 请假留痕
-Matches --> Audit : 赛果留痕
-Org --> Audit : 角色变更留痕
+Leave --> Matches : 关联场次
+Assistant --> Org : 角色权限
+Assistant --> Matches : 赛程 / 冲突校验
+Assistant --> Leave : 本地请假查询与缺席
+Assistant --> Guide : 已核实公开指南
+Assistant --> LLM : 仅外发经护栏脱敏的公开网球问题\n（HTTPS，超时/关闭自动回退本地）
+
+Accounts --> Audit : 登录 / 注册 / 改密留痕
+Org --> Audit : 建档 / 角色 / 转组留痕
+Matches --> Audit : 报名 / 排赛 / 认领 / 赛果留痕
+Notice --> Audit : 公告发布与撤回留痕
+Guide --> Audit : 指南变更留痕
+Leave --> Audit : 提交与审批留痕
+Assistant --> Audit : 拦截 / 限流 / 草案确认留痕
+
 Accounts --> ORM
 Org --> ORM
 Matches --> ORM
 Notice --> ORM
+Guide --> ORM
 Leave --> ORM
+Assistant --> ORM
 Audit --> ORM
-ORM --> DB
+ORM --> DB : 参数化查询
 
 note bottom of ORM
-  业务组件只经 ORM 访问数据
-end note
-
-note bottom of Notice
-  本阶段仅有公告模型。
-  发布、编辑、撤回在后续编码实现。
+  全部业务组件只经 Django ORM 访问数据库，
+  禁止拼接原生 SQL；audit 不反向依赖业务模块。
 end note
 
 @enduml

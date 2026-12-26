@@ -1,51 +1,74 @@
 @startuml dfd
-title 数据流图
+title 校内网球赛事管理平台数据流图（V1.0 定稿）
 skinparam shadowing false
 skinparam defaultFontName Microsoft YaHei
 skinparam dpi 130
 
-actor "E1 登录用户" as E1
-actor "E2 恶意用户" as E2
+actor "E1 合法用户\n（选手/裁判/工作人员/管理人员）" as E1
+actor "E2 恶意/越界操作者" as E2
+cloud "E3 外部公开问答服务\n（Anthropic Messages API）" as E3
 
-rectangle "P1 认证" as P1
-rectangle "P2 请假" as P2
-rectangle "P3 报名与赛果" as P3
-rectangle "P4 公告" as P4
-rectangle "P5 组织与角色" as P5
-rectangle "P6 查询审计" as P6
+rectangle "逻辑信任边界：Django 应用服务端" {
+  rectangle "P1 认证、注册与改密" as P1
+  rectangle "P2 请假与本组审批" as P2
+  rectangle "P3 赛事、报名、排赛与赛果" as P3
+  rectangle "P4 公告与社团指南" as P4
+  rectangle "P5 组织档案与角色分配" as P5
+  rectangle "P6 审计日志查询" as P6
+  rectangle "P7 赛事助手与安全护栏" as P7
 
-database "DS1 账号与锁定" as DS1
-database "DS2 请假单" as DS2
-database "DS3 报名与赛程赛果" as DS3
-database "DS4 公告" as DS4
-database "DS5 审计日志" as DS5
-database "DS6 人员与角色" as DS6
+  database "DS1 账号与登录锁定" as DS1
+  database "DS2 请假单与通知" as DS2
+  database "DS3 赛事、报名与赛程赛果" as DS3
+  database "DS4 公告与核实指南" as DS4
+  database "DS5 审计日志（只追加）" as DS5
+  database "DS6 工作组与人员角色" as DS6
+  database "DS7 助手草案与脱敏日志" as DS7
+}
 
-E2 --> P1 : 口令猜测
-E1 --> P1 : 用户名、口令
-P1 --> E1 : 会话，或统一失败提示
-P1 --> DS1 : 读哈希、写失败次数
-P1 --> DS5 : 写登录成败与 IP
-E1 --> P2 : 申请、审批
-P2 --> DS2 : 读写请假单
-P2 --> DS6 : 读角色与工作组
-P2 --> DS5 : 写审批与前后状态
-E1 --> P3 : 报名、读取、发布赛果
-P3 --> DS3
-P3 --> DS6 : 读角色
-P3 --> DS5 : 写赛果发布
-E1 --> P4 : 公告正文
-P4 --> DS4
-P4 --> E1 : 转义后的文本
-E1 --> P5 : 指定新角色
-P5 --> DS6 : 写角色
-P5 --> DS5 : 写角色变更
-E1 --> P6 : 管理人员查询
-P6 --> DS5 : 只读
+E2 --> P1 : 口令猜测 / 伪造角色注册
+E1 --> P1 : 登录 / 选手注册 / 改密
+P1 --> E1 : 会话或统一失败提示
+P1 --> DS1 : 读写 PBKDF2 哈希与锁定计数
+P1 --> DS5 : 写登录 / 注册 / 改密审计
 
-note bottom of P6
-  查询不提供删除。
-  DS5 的删除接口直接拒绝。
+E1 --> P2 : 请假提交（带场次版本）/ 审批
+P2 --> DS2 : 读写请假快照与通知
+P2 --> DS6 : 校验角色与同组归属
+P2 --> DS5 : 写请假提交与审批审计
+
+E1 --> P3 : 报名 / 排赛 / 认领 / 赛果发布
+P3 --> DS3 : 冲突校验与状态迁移
+P3 --> DS2 : 读取有效获批缺席
+P3 --> DS6 : 校验角色权限
+P3 --> DS5 : 写业务变更审计
+
+E1 --> P4 : 发布/撤回公告与核实指南
+P4 --> DS4 : 读写正文与核实标志
+P4 --> E1 : 模板转义 + CSP 输出
+P4 --> DS5 : 写公告与指南审计
+
+E1 --> P5 : 维护工作组/人员与分配角色
+P5 --> DS6 : 读写组织与角色
+P5 --> DS2 : 转组补发待审通知
+P5 --> DS5 : 写组织与角色变更审计
+
+E1 --> P6 : 管理人员按条件查询审计
+P6 --> DS5 : 只读查询（严禁删改）
+
+E1 --> P7 : 问答咨询 / 生成与确认草案
+P7 --> DS3 : 本地读赛程 / 确认写草稿或调赛
+P7 --> DS2 : 本地查请假与起草（绝不外发）
+P7 --> DS4 : 读取已核实公开指南
+P7 --> DS7 : 保存草案版本与脱敏日志
+P7 --> DS5 : 写拦截 / 限流 / 采纳审计
+P7 --> E3 : 仅外发公开网球主题与核实指南（HTTPS）
+E3 --> P7 : 文本回答（输出消毒与幻觉过滤）
+
+note bottom of E3
+  外发安全边界（SEC-REQ-15）：
+  个人赛程、请假事由、账号与密钥绝不进入 E3；
+  开关关闭或超时异常自动回退本地结果。
 end note
 
 @enduml

@@ -406,8 +406,6 @@ class TennisAssistantDeveloperTests(TestCase):
         self.assertEqual(replacement.status, AIWorkflowDraft.Status.PENDING)
 
     def test_anthropic_env_adapter_formats_request_parses_text_and_falls_back(self):
-        from urllib import error as urllib_error
-
         env = {
             "ANTHROPIC_BASE_URL": "https://api.example.invalid/apps/anthropic/",
             "ANTHROPIC_AUTH_TOKEN": "test-dummy-token",
@@ -423,50 +421,67 @@ class TennisAssistantDeveloperTests(TestCase):
             ensure_ascii=False,
         ).encode("utf-8")
 
+        captured = {}
+
         class FakeResponse:
             status = 200
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, exc_type, exc, tb):
-                return False
 
             def read(self):
                 return fake_response_body
 
-        captured = {}
+        class FakeHTTPSConnection:
+            def __init__(self, host, port=443, timeout=0, context=None):
+                captured["host"] = host
+                captured["port"] = port
+                captured["timeout"] = timeout
 
-        def fake_urlopen(req, timeout=0):
-            captured["url"] = req.full_url
-            captured["headers"] = {k.lower(): v for k, v in req.header_items()}
-            captured["body"] = json.loads(req.data.decode("utf-8"))
-            captured["timeout"] = timeout
-            return FakeResponse()
+            def request(self, method, path, body=None, headers=None):
+                captured["method"] = method
+                captured["path"] = path
+                captured["headers"] = {k.lower(): v for k, v in (headers or {}).items()}
+                captured["body"] = json.loads(body.decode("utf-8"))
+
+            def getresponse(self):
+                return FakeResponse()
+
+            def close(self):
+                captured["closed"] = True
 
         with patch.dict("os.environ", env, clear=False), override_settings(
             AI_ONLINE_ENABLED=True, AI_PUBLIC_QA_HANDLER=None
         ):
-            with patch("assistant.llm.urllib_request.urlopen", side_effect=fake_urlopen):
+            with patch("assistant.llm.http_client.HTTPSConnection", FakeHTTPSConnection):
                 reply = ask_tennis_assistant(self.players[0], "网球单打抢七怎么算分？")
                 self.assertEqual(reply["engine_mode"], "online_llm")
                 self.assertIn("在线网球解答", reply["mode_label"])
                 self.assertIn("7 分", reply["answer"])
                 self.assertNotIn("内部思考", reply["answer"])
-                self.assertEqual(captured["url"], "https://api.example.invalid/apps/anthropic/v1/messages")
+                self.assertEqual(captured["host"], "api.example.invalid")
+                self.assertEqual(captured["port"], 443)
+                self.assertEqual(captured["path"], "/apps/anthropic/v1/messages")
                 self.assertEqual(captured["headers"]["anthropic-version"], "2023-06-01")
                 self.assertEqual(captured["headers"]["x-api-key"], "test-dummy-token")
                 self.assertEqual(captured["headers"]["authorization"], "Bearer test-dummy-token")
                 self.assertIn("system", captured["body"])
                 self.assertTrue(all(m["role"] != "system" for m in captured["body"]["messages"]))
-                self.assertGreaterEqual(captured["body"]["max_tokens"], 1024)
+                self.assertGreaterEqual(captured["body"]["max_tokens"], 2048)
+                self.assertTrue(captured["closed"])
 
             AIAssistantLog.objects.filter(user=self.players[0]).delete()
             with patch(
-                "assistant.llm.urllib_request.urlopen",
-                side_effect=urllib_error.URLError("network unreachable"),
+                "assistant.llm.http_client.HTTPSConnection",
+                side_effect=OSError("network unreachable"),
             ):
                 fallback = ask_tennis_assistant(self.players[0], "网球单打抢七怎么算分？")
                 self.assertEqual(fallback["engine_mode"], "local_fallback")
                 self.assertIn("本地结果", fallback["mode_label"])
                 self.assertIn("抢七", fallback["answer"])
+
+        # 非 HTTPS 协议地址必须被拒绝并自动回退本地指南
+        AIAssistantLog.objects.filter(user=self.players[0]).delete()
+        with patch.dict(
+            "os.environ", {**env, "ANTHROPIC_BASE_URL": "http://insecure.example.invalid/apps/anthropic"}, clear=False
+        ), override_settings(AI_ONLINE_ENABLED=True, AI_PUBLIC_QA_HANDLER=None):
+            rejected = ask_tennis_assistant(self.players[0], "网球单打抢七怎么算分？")
+            self.assertEqual(rejected["engine_mode"], "local_fallback")
+            self.assertIn("本地结果", rejected["mode_label"])

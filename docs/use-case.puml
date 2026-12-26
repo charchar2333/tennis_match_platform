@@ -33,6 +33,7 @@ rectangle "校内网球赛事管理平台  ·  网球社单打赛事" {
   usecase "UC-12 认领执裁场次" as UC12
   usecase "UC-02 修改口令" as UC02
   usecase "UC-01 登录与退出" as UC01
+  usecase "UC-01R 选手自主注册" as UC01R
   usecase "UC-07 查看已发布公告" as UC07
   usecase "UC-14 查看赛程、赛果和排名" as UC14
   usecase "UC-17 查阅网球社指南" as UC17
@@ -52,7 +53,8 @@ rectangle "校内网球赛事管理平台  ·  网球社单打赛事" {
   UC14 -[hidden]right- UC17
   UC17 -[hidden]right- UC18
   UC18 -[hidden]right- UC02
-  UC01 -[hidden]right- UC09
+  UC01 -[hidden]right- UC01R
+  UC01R -[hidden]right- UC09
   UC09 -[hidden]right- UC15
   UC15 -[hidden]right- UC12
   UC02 .right.> UC01 : <<include>>
@@ -83,6 +85,7 @@ Staff -- UC14
 Staff -- UC17
 Staff -- UC18
 UC01 -- Player
+UC01R -- Player
 UC02 -- Player
 UC07 -- Player
 UC14 -- Player
@@ -96,6 +99,7 @@ UC17 -- Ref
 UC18 -- Ref
 legend bottom
   管理人员继承普通工作人员的用例。
+  UC-01R 仅允许未登录访客自主注册普通选手账号。
   UC-10 对选手只显示本人报名，对工作人员显示赛事名单。
 endlegend
 @enduml

@@ -5,10 +5,11 @@
 - 在线助手开关（AI_ONLINE_ENABLED）与外发限制策略由配置负责人（荣欣欣）在部署配置中统一注入与管控；
   当未注入外部处理器或开关关闭时，本接口始终返回离线状态并在异常时抛出 LLMGatewayError 触发本地回退。
 """
+from http import client as http_client
 import json
 import os
-from urllib import error as urllib_error
-from urllib import request as urllib_request
+import ssl
+from urllib.parse import urlparse
 
 from django.conf import settings
 
@@ -34,10 +35,14 @@ def is_anthropic_env_configured():
 
 
 def anthropic_public_qa_handler(messages, *, temperature=0.2, max_tokens=500, timeout=DEFAULT_TIMEOUT_SECONDS):
-    """使用标准库调用 Anthropic Messages API，仅用于经护栏筛选后的公开网球问答。"""
+    """使用标准库通过 HTTPS 调用 Anthropic Messages API，仅用于经护栏筛选后的公开网球问答。"""
     base_url, auth_token, model = _anthropic_config()
     if not (base_url and auth_token and model):
         raise LLMGatewayError("未完整配置在线问答环境变量，已回退本地结果")
+
+    parsed = urlparse(base_url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise LLMGatewayError("在线问答接口地址仅允许 HTTPS 协议")
 
     system_parts = []
     chat_messages = []
@@ -56,7 +61,7 @@ def anthropic_public_qa_handler(messages, *, temperature=0.2, max_tokens=500, ti
     if not chat_messages:
         raise LLMGatewayError("在线问答请求缺少有效消息内容")
 
-    endpoint = f"{base_url.rstrip('/')}/v1/messages"
+    request_path = f"{parsed.path.rstrip('/')}/v1/messages"
     effective_max_tokens = max(int(max_tokens or 500), MIN_ANTHROPIC_MAX_TOKENS)
     payload = {
         "model": model,
@@ -67,23 +72,31 @@ def anthropic_public_qa_handler(messages, *, temperature=0.2, max_tokens=500, ti
     if system_parts:
         payload["system"] = "\n\n".join(system_parts)
 
-    req = urllib_request.Request(
-        endpoint,
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "anthropic-version": ANTHROPIC_VERSION,
-            "x-api-key": auth_token,
-            "Authorization": f"Bearer {auth_token}",
-        },
-        method="POST",
-    )
+    headers = {
+        "Content-Type": "application/json",
+        "anthropic-version": ANTHROPIC_VERSION,
+        "x-api-key": auth_token,
+        "Authorization": f"Bearer {auth_token}",
+    }
+    body_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+    conn = None
     try:
-        with urllib_request.urlopen(req, timeout=timeout) as resp:
-            status_code = getattr(resp, "status", 200)
-            raw_body = resp.read().decode("utf-8", errors="replace")
-    except (urllib_error.HTTPError, urllib_error.URLError, TimeoutError, OSError) as exc:
+        conn = http_client.HTTPSConnection(
+            parsed.hostname,
+            port=parsed.port or 443,
+            timeout=timeout,
+            context=ssl.create_default_context(),
+        )
+        conn.request("POST", request_path, body=body_bytes, headers=headers)
+        resp = conn.getresponse()
+        status_code = resp.status
+        raw_body = resp.read().decode("utf-8", errors="replace")
+    except (http_client.HTTPException, TimeoutError, OSError, ssl.SSLError) as exc:
         raise LLMGatewayError("在线问答接口请求失败或超时，已回退本地结果") from exc
+    finally:
+        if conn is not None:
+            conn.close()
 
     if status_code >= 400:
         raise LLMGatewayError(f"在线问答接口返回异常状态 {status_code}")

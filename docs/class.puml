@@ -1,5 +1,5 @@
 @startuml class
-title 类图
+title 校内网球赛事管理平台类图（V1.0 定稿）
 skinparam shadowing false
 skinparam classAttributeIconSize 0
 skinparam defaultFontName Microsoft YaHei
@@ -23,42 +23,64 @@ enum AnnouncementStatus {
   withdrawn 已撤回
 }
 
+enum GuideCategory {
+  club 社团介绍
+  rules 单打规则
+  courts 场地使用
+  equipment 装备说明
+}
+
 class WorkGroup {
-  name
+  name : String(40, unique)
 }
 
 class User {
-  username
-  password
-  role
-  work_group
+  username : String(unique)
+  password : String(PBKDF2)
+  role : Role
+  work_group : FK(WorkGroup?)
+  is_active : Boolean
 }
 
 class LoginLock {
-  failed_count
-  locked_until
+  failed_count : Integer
+  locked_until : DateTime?
 }
 
 class AuditLog {
-  action
-  ip
-  at
-  before_state
-  after_state
-  delete()
+  action : String
+  target : String
+  ip : GenericIP
+  at : DateTime
+  before_state : Text
+  after_state : Text
+  delete() : PermissionError
 }
 
 class Announcement {
-  title
-  body
-  status
+  title : String(80)
+  body : Text
+  status : AnnouncementStatus
+  published_at : DateTime?
+}
+
+class GuideEntry {
+  category : GuideCategory
+  title : String
+  content : Text
+  source_note : String
+  verified_date : Date?
+  is_verified : Boolean
+  contact_verified : Boolean
 }
 
 class Tournament {
-  name
-  signup_start
-  signup_end
-  published
+  name : String(80)
+  event_type : String(singles)
+  format_note : String(80)
+  signup_start : DateTime
+  signup_end : DateTime
+  published : Boolean
 }
 
 class Registration {
@@ -66,24 +88,54 @@ class Registration {
 }
 
 class Fixture {
-  court
-  scheduled_at
-  schedule_published
-  result_published
+  court : String
+  scheduled_at : DateTime?
+  interval_minutes : Integer
+  score_summary : String(60)
+  schedule_published : Boolean
+  result_published : Boolean
+  revision : String
 }
 
 class LeaveRequest {
-  reason
-  status
-  reject_reason
+  reason : Text(1..500)
+  status : LeaveStatus
+  reject_reason : Text
+  original_start : DateTime?
+  original_role : String
+  snapshot_inferred : Boolean
+}
+
+class LeaveNotification {
+  event : String
+  created_at : DateTime
+}
+
+class AIWorkflowDraft {
+  workflow_type : String
+  status : String
+  source_revision : String
+  proposals_json : JSON
+  summary : Text
+}
+
+class AIAssistantLog {
+  endpoint : String
+  prompt_preview : String
+  response_text : Text
+  engine_mode : String
+  blocked_reason : String
 }
 
 WorkGroup "1" o-- "0..*" User
 User --> Role
 User "1" -- "0..1" LoginLock
-User "1" -- "0..*" AuditLog
-User "1" -- "0..*" Announcement
+User "0..1" -- "0..*" AuditLog : actor
+User "1" -- "0..*" Announcement : author
+Tournament "0..1" -- "0..*" Announcement
 Announcement --> AnnouncementStatus
+User "1" -- "0..*" GuideEntry : updated_by
+GuideEntry --> GuideCategory
 Tournament "1" *-- "0..*" Registration
 User "1" -- "0..*" Registration
 Tournament "1" *-- "0..*" Fixture
@@ -91,22 +143,24 @@ Fixture "0..*" -- "1" User : 选手甲
 Fixture "0..*" -- "1" User : 选手乙
 Fixture "0..*" -- "0..1" User : 主裁
 Fixture "0..*" -- "0..1" User : 胜者
-User "1" -- "0..*" LeaveRequest
+User "1" -- "0..*" LeaveRequest : applicant
 Fixture "1" -- "0..*" LeaveRequest
 LeaveRequest --> LeaveStatus
-
-note bottom of User
-  password 列只保存 PBKDF2 哈希。
-  一名用户至多一个工作组。
-end note
+LeaveRequest "1" -- "0..*" LeaveNotification
+User "1" -- "0..*" LeaveNotification : recipient
+User "1" -- "0..*" AIWorkflowDraft : created_by
+Tournament "0..1" -- "0..*" AIWorkflowDraft
+Fixture "0..1" -- "0..*" AIWorkflowDraft : target_fixture
+User "1" -- "0..*" AIAssistantLog
 
 note bottom of AuditLog
-  delete() 与批量删除、批量更新均拒绝。
+  实例 delete() 与查询集 delete()/update() 均抛出 PermissionError，
+  仅允许业务服务追加写入。
 end note
 
-note bottom of Registration
-  visible_to 实现在 RegistrationQuerySet。
-  选手只含本人，裁判不含名单。
+note bottom of LeaveRequest
+  创建时快照原场次时段与场上身份，
+  避免改期或角色变更后丢失历史审批依据。
 end note
 
 @enduml
