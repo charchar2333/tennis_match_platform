@@ -16,6 +16,9 @@
         <div>
           <a class="link" href="{% url 'tournament-detail' fixture.tournament_id %}">{{ fixture.tournament.name }}</a>
           {% include 'matches/pair.html' %}
+          {% if fixture.approved_leave and not fixture.result_published %}
+            <p class="warning">本场请假已批准，待工作人员调整执裁或赛程。</p>
+          {% endif %}
         </div>
         {% url 'tournament-detail' fixture.tournament_id as event_url %}
         {% if fixture.result_published %}

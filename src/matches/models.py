@@ -1,4 +1,6 @@
 """赛事、报名与场次。主责：周启泰。"""
+from hashlib import sha256
+
 from django.conf import settings
 from django.db import models
 
@@ -9,12 +11,13 @@ STAFF_ROLES = (Role.MANAGER, Role.STAFF)
 
 class Tournament(models.Model):
     class EventType(models.TextChoices):
-        SINGLES = "singles", "单打"
+        SINGLES = "singles", "网球单打"
 
     name = models.CharField(max_length=80)
     event_type = models.CharField(
         max_length=12, choices=EventType.choices, default=EventType.SINGLES
     )
+    format_note = models.CharField("赛制说明", max_length=80, blank=True, default="")
     signup_start = models.DateTimeField()
     signup_end = models.DateTimeField()
     published = models.BooleanField(default=False)
@@ -26,6 +29,9 @@ class Tournament(models.Model):
                 condition=models.Q(event_type="singles"), name="tournament_singles_only"
             ),
         ]
+
+    def __str__(self):
+        return self.name
 
 
 class RegistrationQuerySet(models.QuerySet):
@@ -88,6 +94,7 @@ class Fixture(models.Model):
     )
     court = models.CharField(max_length=40, blank=True)
     scheduled_at = models.DateTimeField(null=True, blank=True)
+    interval_minutes = models.PositiveSmallIntegerField("场次间隔（分钟）", default=0)
     schedule_published = models.BooleanField(default=False)
     result_published = models.BooleanField(default=False)
     winner = models.ForeignKey(
@@ -97,9 +104,27 @@ class Fixture(models.Model):
         on_delete=models.PROTECT,
         related_name="fixtures_won",
     )
+    score_summary = models.CharField("比分", max_length=60, blank=True, default="")
 
     class Meta:
         verbose_name = "场次"
+
+    @property
+    def revision(self):
+        state = (
+            self.pk,
+            self.player_a_id,
+            self.player_b_id,
+            self.referee_id,
+            self.scheduled_at.timestamp() if self.scheduled_at else None,
+            self.court,
+            self.interval_minutes,
+            self.schedule_published,
+            self.winner_id,
+            self.score_summary,
+            self.result_published,
+        )
+        return sha256(repr(state).encode()).hexdigest()
 
     @property
     def loser(self):

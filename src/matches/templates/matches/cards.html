@@ -6,6 +6,9 @@
         <span class="meta">{% include 'icon.html' with name="racket" %}{{ tournament.get_event_type_display }}</span>
       </div>
       <h2><a href="{% url 'tournament-detail' tournament.pk %}">{{ tournament.name }}</a></h2>
+      {% if tournament.format_note %}
+        <p class="format-note">赛制：{{ tournament.format_note }}</p>
+      {% endif %}
       <dl class="dates">
         <div><dt>开始报名</dt><dd>{{ tournament.signup_start|date:"Y.m.d　H:i" }}</dd></div>
         <div><dt>截止报名</dt><dd>{{ tournament.signup_end|date:"Y.m.d　H:i" }}</dd></div>

@@ -1,0 +1,54 @@
+{% extends 'base.html' %}
+{% block title %}{{ announcement.title }}{% endblock %}
+{% block content %}
+  <a class="back" href="{% url 'notice-list' %}">{% include 'icon.html' with name="arrow" %}返回公告列表</a>
+  {% if error %}
+    <div class="alert" role="alert">{{ error }}</div>
+  {% endif %}
+  <article class="panel doc-card">
+    <header class="doc-header">
+      <div class="meta">
+        {% if is_withdrawn %}
+          <span class="badge draft">已撤回</span>
+        {% else %}
+          <span class="badge open">已发布</span>
+        {% endif %}
+        {% if announcement.tournament %}
+          <a class="link" href="{% url 'tournament-detail' announcement.tournament_id %}">对应赛事：{{ announcement.tournament.name }}</a>
+        {% else %}
+          <span>网球社通用通知</span>
+        {% endif %}
+      </div>
+      <h1>{{ announcement.title }}</h1>
+      <div class="meta">
+        <span>发布人：{{ announcement.author.username }}</span>
+        {% if announcement.published_at %}
+          <span>· 发布时间：{{ announcement.published_at|date:"Y-m-d H:i:s" }}</span>
+        {% endif %}
+        <span>· 最近操作时间：{{ announcement.updated_at|date:"Y-m-d H:i:s" }}</span>
+        {% if announcement.updated_by %}
+          <span>· 最近操作者：{{ announcement.updated_by.username }}</span>
+        {% endif %}
+      </div>
+    </header>
+    {% if is_withdrawn %}
+      <div class="doc-body">
+        <p class="warning">该公告已撤回，当前原链接不再展示通知正文。</p>
+      </div>
+    {% else %}
+      <div class="doc-body prose">{{ announcement.body }}</div>
+    {% endif %}
+    <footer class="doc-footer actions">
+      {% if announcement.tournament %}
+        <a class="button secondary" href="{% url 'tournament-detail' announcement.tournament_id %}">前往对应赛事</a>
+      {% endif %}
+      {% if can_manage and not is_withdrawn %}
+        <a class="button secondary" href="{% url 'notice-edit' announcement.pk %}">编辑公告</a>
+        <form method="post" action="{% url 'notice-withdraw' announcement.pk %}">
+          {% csrf_token %}
+          <button class="secondary">撤回公告</button>
+        </form>
+      {% endif %}
+    </footer>
+  </article>
+{% endblock %}

@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+  <a class="back" href="{% url 'org-workspace' %}">返回组织管理</a>
+  <section class="panel">
+    <div class="form-intro">
+      <h1>{{ title }}</h1>
+      {% if target %}<p>{{ target }}</p>{% endif %}
+      {% if form.original_role %}<p>当前角色：{{ target.get_role_display }}</p>{% endif %}
+      {% if form.original_group %}<p>转组后，待审批的请假交给新组管理人员，并向他们补发通知。</p>{% endif %}
+    </div>
+    <form method="post" class="input-form input-form--stack">
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div class="alert" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+      {% for field in form.hidden_fields %}
+        {{ field }}
+        {% if field.errors %}<div class="alert" role="alert">{{ field.errors }}</div>{% endif %}
+      {% endfor %}
+      {% for field in form.visible_fields %}
+        <div class="field">
+          {% if field.field.widget.input_type == 'checkbox' %}
+            <label class="checkbox-label" for="{{ field.id_for_label }}">{{ field }} {{ field.label }}</label>
+          {% else %}
+            {{ field.label_tag }}{{ field }}
+          {% endif %}
+          {% if field.help_text %}<p class="meta" id="{{ field.id_for_label }}_helptext">{{ field.help_text }}</p>{% endif %}
+          {{ field.errors }}
+        </div>
+      {% endfor %}
+      <div class="actions">
+        <button type="submit">保存</button>
+        <a class="button secondary" href="{% url 'org-workspace' %}">取消</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

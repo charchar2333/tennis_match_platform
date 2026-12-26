@@ -1,9 +1,13 @@
 """赛事、报名、排赛、认领与赛果状态。主责：周启泰。"""
+from datetime import timedelta
+
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from audit.services import record
+from matches.leave_bridge import has_approved_leave_conflict
 from matches.models import STAFF_ROLES, Fixture, Registration, Tournament
 from org.models import Role, User
 from org.permissions import require_role
@@ -27,21 +31,49 @@ def reject_target_state(payload):
         raise DirectResultError()
 
 
-def _validate_tournament(name, event_type, signup_start, signup_end):
-    if not name.strip() or len(name) > 80:
-        raise MatchError("赛事名称须为 1 至 80 字")
+def _has_control_chars(text):
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in text)
+
+
+def _validate_interval(interval_minutes):
+    if interval_minutes is None or interval_minutes == "":
+        return 0
+    try:
+        minutes = int(interval_minutes)
+    except (TypeError, ValueError) as exc:
+        raise MatchError("场次间隔须为 0 或 15 至 240 的整数分钟") from exc
+    if minutes != 0 and (minutes < 15 or minutes > 240):
+        raise MatchError("场次间隔须为 0（不设额外缓冲）或 15 至 240 分钟")
+    return minutes
+
+
+def _validate_tournament(name, event_type, signup_start, signup_end, format_note=""):
+    if not name.strip() or len(name.strip()) > 80 or _has_control_chars(name.strip()):
+        raise MatchError("赛事名称须为 1 至 80 字且不含控制字符")
     if event_type != Tournament.EventType.SINGLES:
-        raise MatchError("目前只接受单打赛事")
+        raise MatchError("网球社平台只接受网球单打赛事")
     if signup_end <= signup_start:
         raise MatchError("报名截止时间必须晚于开始时间")
+    clean_note = (format_note or "").strip()
+    if len(clean_note) > 80 or _has_control_chars(clean_note):
+        raise MatchError("赛制说明长度不能超过 80 字且不可包含控制字符")
 
 
 @transaction.atomic
-def create_tournament(staff, *, name, event_type, signup_start, signup_end, ip=None):
+def create_tournament(
+    staff, *, name, signup_start, signup_end, event_type=Tournament.EventType.SINGLES,
+    format_note="", ip=None,
+):
     require_role(staff, *STAFF_ROLES)
-    _validate_tournament(name, event_type, signup_start, signup_end)
+    clean_type = event_type or Tournament.EventType.SINGLES
+    clean_note = (format_note or "").strip()
+    _validate_tournament(name, clean_type, signup_start, signup_end, clean_note)
     tournament = Tournament.objects.create(
-        name=name.strip(), event_type=event_type, signup_start=signup_start, signup_end=signup_end
+        name=name.strip(),
+        event_type=clean_type,
+        format_note=clean_note,
+        signup_start=signup_start,
+        signup_end=signup_end,
     )
     record(actor=staff, action="tournament_create", ip=ip, after=f"tournament={tournament.pk} draft")
     return tournament
@@ -51,7 +83,8 @@ def create_tournament(staff, *, name, event_type, signup_start, signup_end, ip=N
 def publish_tournament(staff, tournament, ip=None):
     require_role(staff, *STAFF_ROLES)
     _validate_tournament(
-        tournament.name, tournament.event_type, tournament.signup_start, tournament.signup_end
+        tournament.name, tournament.event_type, tournament.signup_start,
+        tournament.signup_end, tournament.format_note,
     )
     if not Tournament.objects.filter(pk=tournament.pk, published=False).update(published=True):
         raise MatchError("赛事已发布")
@@ -98,51 +131,119 @@ def _validate_schedule(tournament, player_a, player_b, referee, court, scheduled
         raise MatchError("对阵双方须为本赛事已报名的选手")
     if referee and not User.objects.filter(pk=referee.pk, role=Role.REFEREE, is_active=True).exists():
         raise MatchError("请指定有效的裁判")
-    if not court.strip() or len(court) > 40 or scheduled_at is None:
+    clean_court = (court or "").strip()
+    if not clean_court or len(clean_court) > 40 or _has_control_chars(clean_court) or scheduled_at is None:
         raise MatchError("请填写场次时间和 1 至 40 字的场地")
+
+
+def _check_conflicts(fixture, interval_minutes=0, unique_pair=False, *, pre_edit_start=None):
+    """跨赛事统一复核场地、时段、间隔、人员及已获批缺席（SEC-REQ-12、R02、R03）。"""
+    when = fixture.scheduled_at
+    if not when:
+        return
+    others = Fixture.objects.exclude(pk=fixture.pk)
+    players = [fixture.player_a_id, fixture.player_b_id]
+    if unique_pair and others.filter(
+        tournament_id=fixture.tournament_id,
+        player_a_id__in=players,
+        player_b_id__in=players,
+    ).exists():
+        raise MatchError("该对阵已安排，请重新核对或重新生成赛程")
+    participant_ids = players + ([fixture.referee_id] if fixture.referee_id else [])
+    spacing = max(int(interval_minutes or 0), int(fixture.interval_minutes or 0))
+    window = timedelta(minutes=max(240, spacing))
+    slots = others.filter(scheduled_at__gt=when - window, scheduled_at__lt=when + window)
+    related = slots.filter(
+        Q(player_a_id__in=participant_ids)
+        | Q(player_b_id__in=participant_ids)
+        | Q(referee_id__in=participant_ids)
+        | Q(court__iexact=fixture.court)
+    )
+    for pk, start, minutes in related.values_list("pk", "scheduled_at", "interval_minutes"):
+        if start == when or abs(start - when) < timedelta(minutes=max(minutes or 0, spacing)):
+            raise MatchError(f"与第 {pk} 场的人员或场地冲突，请调整时间、场地或场次间隔")
+    if has_approved_leave_conflict(
+        participant_ids,
+        when,
+        spacing,
+        editing_fixture_id=fixture.pk if pre_edit_start is not None else None,
+        pre_edit_start=pre_edit_start,
+    ):
+        raise MatchError("所选时段存在已获准请假的人员，请一并调整缺席人员或改期")
 
 
 def _schedule_state(fixture):
     return (
         f"fixture={fixture.pk} players={fixture.player_a_id},{fixture.player_b_id} "
-        f"referee={fixture.referee_id} time={fixture.scheduled_at} court={fixture.court}"
+        f"referee={fixture.referee_id} time={fixture.scheduled_at} "
+        f"court={fixture.court} interval={fixture.interval_minutes}m"
     )
 
 
 def _unchanged_schedule(fixture):
-    # Compare the submitted snapshot so a concurrent claim or edit cannot be overwritten.
     return Fixture.objects.filter(
-        pk=fixture.pk, tournament_id=fixture.tournament_id, player_a_id=fixture.player_a_id,
-        player_b_id=fixture.player_b_id, referee_id=fixture.referee_id,
-        court=fixture.court, scheduled_at=fixture.scheduled_at,
-        schedule_published=fixture.schedule_published, result_published=fixture.result_published,
+        pk=fixture.pk,
+        tournament_id=fixture.tournament_id,
+        player_a_id=fixture.player_a_id,
+        player_b_id=fixture.player_b_id,
+        referee_id=fixture.referee_id,
+        court=fixture.court,
+        scheduled_at=fixture.scheduled_at,
+        interval_minutes=fixture.interval_minutes,
+        schedule_published=fixture.schedule_published,
+        result_published=fixture.result_published,
+        winner_id=fixture.winner_id,
+        score_summary=fixture.score_summary,
     )
 
 
-def save_fixture(staff, tournament, *, player_a, player_b, referee, court,
-                 scheduled_at, fixture=None, ip=None):
+def save_fixture(
+    staff, tournament, *, player_a, player_b, referee, court,
+    scheduled_at, fixture=None, ip=None, interval_minutes=None, unique_pair=False,
+):
     require_role(staff, *STAFF_ROLES)
     _validate_schedule(tournament, player_a, player_b, referee, court, scheduled_at)
-    data = dict(player_a=player_a, player_b=player_b, referee=referee,
-                court=court.strip(), scheduled_at=scheduled_at)
+    if interval_minutes is None:
+        resolved_interval = fixture.interval_minutes if fixture is not None else 0
+    else:
+        resolved_interval = _validate_interval(interval_minutes)
+    data = dict(
+        player_a=player_a,
+        player_b=player_b,
+        referee=referee,
+        court=court.strip(),
+        scheduled_at=scheduled_at,
+        interval_minutes=resolved_interval,
+    )
     with transaction.atomic():
         if fixture is None:
             fixture = Fixture.objects.create(tournament=tournament, **data)
+            _check_conflicts(fixture, resolved_interval, unique_pair)
             record(actor=staff, action="fixture_create", ip=ip, after=_schedule_state(fixture))
             return fixture
         if fixture.tournament_id != tournament.pk or (fixture.result_published and fixture.schedule_published):
             raise MatchError("无法调整该场次")
         before = _schedule_state(fixture)
+        old_interval = fixture.interval_minutes
+        old_start = fixture.scheduled_at
         current = _unchanged_schedule(fixture)
         if {player_a.pk, player_b.pk} != {fixture.player_a_id, fixture.player_b_id}:
             if fixture.result_published:
                 raise MatchError("已有赛果的场次不能更换选手")
             data["winner"] = None
+            data["score_summary"] = ""
         if not current.update(**data):
             raise MatchError("场次已更新，请刷新后重试")
-        fixture.refresh_from_db()
-        record(actor=staff, action="fixture_adjust", ip=ip, before=before, after=_schedule_state(fixture))
-        return fixture
+        updated = Fixture.objects.get(pk=fixture.pk)
+        # 编辑时若未显式缩短，或与相邻场次比较时遵守双方所设较大间隔
+        _check_conflicts(
+            updated,
+            max(resolved_interval, old_interval if interval_minutes is None else resolved_interval),
+            pre_edit_start=old_start,
+        )
+        record(actor=staff, action="fixture_adjust", ip=ip, before=before, after=_schedule_state(updated))
+    fixture.refresh_from_db()
+    return fixture
 
 
 def publish_schedule(staff, fixture, ip=None):
@@ -154,21 +255,31 @@ def publish_schedule(staff, fixture, ip=None):
     with transaction.atomic():
         if fixture.schedule_published or not _unchanged_schedule(fixture).update(schedule_published=True):
             raise MatchError("赛程已更新或已发布")
+        updated = Fixture.objects.get(pk=fixture.pk)
+        _check_conflicts(updated)
         record(
             actor=staff, action="schedule_publish", ip=ip,
             before="draft", after=f"fixture={fixture.pk} published",
         )
+    fixture.refresh_from_db()
 
 
 @transaction.atomic
 def claim_fixture(referee, fixture, ip=None):
     require_role(referee, Role.REFEREE)
+    if fixture.scheduled_at is not None and fixture.scheduled_at < timezone.now():
+        raise MatchError("该场次已开赛，不能再认领执裁")
     claimed = Fixture.objects.filter(
-        pk=fixture.pk, tournament__published=True, schedule_published=True,
-        result_published=False, referee__isnull=True,
+        pk=fixture.pk,
+        tournament__published=True,
+        schedule_published=True,
+        result_published=False,
+        referee__isnull=True,
     ).update(referee=referee)
     if not claimed:
         raise MatchError("该场次目前不可认领")
+    updated = Fixture.objects.get(pk=fixture.pk)
+    _check_conflicts(updated)
     record(
         actor=referee, action="fixture_claim", ip=ip,
         before="unassigned", after=f"fixture={fixture.pk} referee={referee.pk}",
@@ -182,7 +293,7 @@ def _check_result_fixture(fixture):
         raise MatchError("赛果已发布")
 
 
-def record_result(staff, fixture, winner, loser, payload, ip):
+def record_result(staff, fixture, winner, loser, payload, ip, score_summary=""):
     require_role(staff, *STAFF_ROLES)
     reject_target_state(payload)
     _check_result_fixture(fixture)
@@ -190,13 +301,16 @@ def record_result(staff, fixture, winner, loser, payload, ip):
         fixture.player_a_id, fixture.player_b_id,
     }:
         raise MatchError("胜负双方须为该场两名不同的参赛选手")
+    clean_score = (score_summary or "").strip()
+    if len(clean_score) > 60 or _has_control_chars(clean_score):
+        raise MatchError("比分不能超过 60 字且不可包含控制字符")
     with transaction.atomic():
-        if not _unchanged_schedule(fixture).filter(winner_id=fixture.winner_id).update(winner=winner):
+        if not _unchanged_schedule(fixture).update(winner=winner, score_summary=clean_score):
             raise MatchError("场次或赛果已更新，请刷新后重试")
-        record(
-            actor=staff, action="result_record", ip=ip,
-            before="unpublished", after=f"fixture={fixture.pk} winner={winner.pk} loser={loser.pk}",
-        )
+        after = f"fixture={fixture.pk} winner={winner.pk} loser={loser.pk}"
+        if clean_score:
+            after = f"{after} score={clean_score}"
+        record(actor=staff, action="result_record", ip=ip, before="unpublished", after=after)
 
 
 def publish_result(staff, fixture, winner, payload, ip):
@@ -208,8 +322,11 @@ def publish_result(staff, fixture, winner, payload, ip):
     if winner is not None and winner.pk != fixture.winner_id:
         raise MatchError("发布时不能修改已登记的胜者")
     with transaction.atomic():
-        if not _unchanged_schedule(fixture).filter(winner_id=fixture.winner_id).update(result_published=True):
+        if not _unchanged_schedule(fixture).update(result_published=True):
             raise MatchError("赛果已更新，请刷新后重试")
+        after = f"published fixture={fixture.pk} winner={fixture.winner_id}"
+        if fixture.score_summary:
+            after = f"{after} score={fixture.score_summary}"
         record(actor=staff, action="result_publish", ip=ip, before="unpublished", after="published")
     fixture.result_published = True
     return fixture

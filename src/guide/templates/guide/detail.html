@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% block title %}{{ entry.title }}{% endblock %}
+{% block content %}
+  <a class="back" href="{% url 'guide-list' %}">{% include 'icon.html' with name="arrow" %}返回网球社指南</a>
+  <article class="panel doc-card">
+    <header class="doc-header">
+      <div class="meta">
+        <span class="badge open">{{ entry.get_category_display }}</span>
+        {% if not entry.is_verified %}
+          <span class="badge draft">待核实草稿（未向读者公开）</span>
+        {% endif %}
+      </div>
+      <h1>{{ entry.title }}</h1>
+      <div class="meta">
+        {% if entry.source_note %}<span>资料来源：{{ entry.source_note }}</span>{% endif %}
+        {% if entry.verified_date %}<span>· 核实日期：{{ entry.verified_date|date:"Y-m-d" }}</span>{% endif %}
+        <span>· 维护人：{{ entry.updated_by.username }}</span>
+      </div>
+    </header>
+    <div class="doc-body prose">{{ entry.content }}</div>
+    {% if entry.public_open_hours or entry.public_contact_info %}
+      <div class="doc-meta-box">
+        {% if entry.public_open_hours %}<p><strong>已核实开放时间：</strong>{{ entry.public_open_hours }}</p>{% endif %}
+        {% if entry.public_contact_info %}<p><strong>已核实联系人：</strong>{{ entry.public_contact_info }}</p>{% endif %}
+      </div>
+    {% elif can_manage and entry.open_hours or can_manage and entry.contact_info %}
+      <div class="doc-meta-box">
+        <p class="warning">开放时间或联系人尚未勾选「已核实」，当前已自动对读者与赛事助手隐藏。</p>
+      </div>
+    {% endif %}
+    <p class="doc-disclaimer">
+      通用规则与当场通知有差异时，请查看对应赛事详情页中的本赛事规程；查阅场地使用说明不产生场地预订，指南不替代正式报名。
+    </p>
+    <footer class="doc-footer actions">
+      <a class="button secondary" href="{% url 'tournament-list' %}">前往赛事中心</a>
+      <a class="button secondary" href="{% url 'notice-list' %}">查看赛事公告</a>
+      <a class="button secondary" href="{% url 'assistant-workspace' %}">咨询网球赛事助手</a>
+      {% if can_manage %}
+        <a class="button" href="{% url 'guide-edit' entry.pk %}">编辑此资料</a>
+      {% endif %}
+    </footer>
+  </article>
+{% endblock %}

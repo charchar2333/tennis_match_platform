@@ -1,13 +1,25 @@
-main {
-  overflow-wrap: anywhere;
+.leave-hero { margin-bottom: 1.4rem; }
+.leave-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(17rem, 1fr);
+  gap: 1.3rem;
+  align-items: start;
 }
-
-select,
-textarea {
-  box-sizing: border-box;
-  max-width: 100%;
-}
-
-.reason {
+.leave-main { display: grid; gap: 1.3rem; min-width: 0; }
+.leave-card, .leave-empty { padding: 1.3rem 1.55rem; }
+.leave-card { border-top: 1px solid var(--border); }
+.leave-card > * + *, .leave-card .actions { margin-top: .9rem; }
+.leave-card .actions { justify-content: flex-end; }
+.leave-card .reason {
   white-space: pre-wrap;
+  background: #f3f7f4;
+  padding: .85rem 1rem;
+  border-radius: .65rem;
+}
+.leave-empty { color: var(--muted); border-top: 1px solid var(--border); }
+.leave-empty .link { margin-top: .8rem; }
+.leave-layout textarea:focus { outline: 2px solid var(--green); outline-offset: 1px; }
+@media (max-width: 820px) {
+  .leave-layout { grid-template-columns: minmax(0, 1fr); }
+  .leave-card, .leave-empty { padding: 1rem; }
 }

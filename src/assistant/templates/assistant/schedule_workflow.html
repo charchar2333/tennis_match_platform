@@ -1,0 +1,113 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}排赛草案 · {{ tournament.name }}{% endblock %}
+{% block content %}
+  <script defer src="{% static 'assistant/assistant.js' %}"></script>
+  <a class="back" href="{% url 'tournament-detail' tournament.pk %}">{% include 'icon.html' with name="arrow" %}返回 {{ tournament.name }}</a>
+
+  <section class="hero hero--detail">
+    <p class="eyebrow">Schedule Draft · UC-19</p>
+    <h1>{{ tournament.name }} · 单打排赛草案</h1>
+    <p class="hero-note">当前有效报名选手：{{ registration_count }} 人。生成建议不会直接写入赛程，勾选确认后保存为赛程草稿，另行发布后参赛者才可见。</p>
+  </section>
+
+  {% if error %}
+    <div class="alert" role="alert">{{ error }}</div>
+  {% endif %}
+
+  <section class="panel">
+    <div class="form-intro">
+      <h2>生成排赛草案</h2>
+      <p>请先在线下落实可用网球场地与时段。每份草案最多生成 12 场无冲突对阵，超出部分将提示分批安排。</p>
+    </div>
+    <form method="post" class="input-form">
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div class="alert" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+      {% for field in form.visible_fields %}
+        <div class="field field-{{ field.name }} {% if field.field.widget.input_type == 'checkbox' %}field--checkbox{% endif %}">
+          {% if field.field.widget.input_type == 'checkbox' %}
+            <label class="checkbox-label" for="{{ field.id_for_label }}">{{ field }} {{ field.label }}</label>
+          {% else %}
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+          {% endif %}
+          {{ field.errors }}
+        </div>
+      {% endfor %}
+      <div class="actions">
+        <a class="button secondary" href="{% url 'fixture-create' tournament.pk %}">改用手动安排单场</a>
+        <button type="submit" {% if registration_count < 2 %}disabled{% endif %}>生成无冲突排赛草案</button>
+      </div>
+    </form>
+  </section>
+
+  {% if pending_drafts|length > 1 %}
+    <section class="panel">
+      <h2>选择待确认草案</h2>
+      <div class="actions">
+        {% for draft in pending_drafts %}
+          <a class="button secondary" href="?draft={{ draft.pk }}">#{{ draft.pk }} · {{ draft.created_by.username }}</a>
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
+  {% if pending_draft %}
+    <section class="panel board" aria-labelledby="pending-draft-heading">
+      <div class="board-heading">
+        <div>
+          <h2 id="pending-draft-heading">{% include 'icon.html' with name="sparkle" %}待人工确认草案 #{{ pending_draft.pk }}</h2>
+          <p class="meta">生成人：{{ pending_draft.created_by.username }} · {{ pending_draft.summary }}</p>
+        </div>
+        <span class="badge draft">待确认</span>
+      </div>
+
+      {% if pending_draft.meta_json.bye_players %}
+        <div class="doc-meta-box">
+          <strong>本轮轮空提示：</strong>{{ pending_draft.meta_json.bye_players|join:"、" }}（单轮配对奇数轮空）
+        </div>
+      {% elif pending_draft.meta_json.pairing_mode == 'single_round' %}
+        <div class="doc-meta-box">
+          <strong>轮空情况：</strong>本轮全员配对，无轮空选手。
+        </div>
+      {% endif %}
+
+      {% if pending_draft.meta_json.remaining_pairs_count %}
+        <div class="doc-meta-box">
+          <strong>分批提示：</strong>每份草案上限 12 场，尚余 {{ pending_draft.meta_json.remaining_pairs_count }} 组对阵待下一批生成（{{ pending_draft.meta_json.remaining_pairs_preview|join:"；" }}）。
+        </div>
+      {% endif %}
+
+      <form method="post" action="{% url 'assistant-draft-apply' pending_draft.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="revision" value="{{ revision }}">
+        {% for item in pending_draft.proposals_json %}
+          <article class="fixture">
+            <label class="checkbox-row">
+              <input type="checkbox" name="selected_indices" value="{{ forloop.counter0 }}" checked>
+              <div>
+                <div class="meta">
+                  <span class="number">候选 {{ forloop.counter }}</span>
+                  <span>{{ item.scheduled_display }}</span>
+                  <span>· {{ item.court }}</span>
+                  <span>· 主裁：{{ item.referee_name }}</span>
+                </div>
+                <h3>{{ item.player_a_name }} 对 {{ item.player_b_name }}</h3>
+                <p class="meta">{{ item.reason }}</p>
+              </div>
+            </label>
+          </article>
+        {% endfor %}
+        <div class="doc-footer actions">
+          <button type="button" class="button secondary" data-select-all>全选 / 取消全选</button>
+          <button type="submit">确认保存所选为赛程草稿</button>
+        </div>
+      </form>
+      <div class="doc-footer actions">
+        <form method="post" action="{% url 'assistant-draft-discard' pending_draft.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="secondary">放弃整份草案</button>
+        </form>
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

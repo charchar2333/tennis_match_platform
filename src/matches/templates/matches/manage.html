@@ -1,9 +1,14 @@
 <section class="panel board" id="manage" aria-labelledby="manage-heading">
   <div class="board-heading">
     <h2 id="manage-heading">{% include 'icon.html' with name="court" %}排赛管理</h2>
-    {% if managed_fixtures %}
-      <label class="fixture-filter" hidden><input type="checkbox">隐藏已发布赛果的场次</label>
-    {% endif %}
+    <div class="actions">
+      {% if registration_count >= 2 %}
+        <a class="link" href="{% url 'assistant-schedule-workflow' tournament.pk %}">{% include 'icon.html' with name="sparkle" %}生成排赛草案</a>
+      {% endif %}
+      {% if managed_fixtures %}
+        <label class="fixture-filter" hidden><input type="checkbox">隐藏已发布赛果的场次</label>
+      {% endif %}
+    </div>
   </div>
   {% for fixture in managed_fixtures %}
     <article class="fixture" {% if not fixture.result_published or not fixture.schedule_published %}data-match{% endif %}>
@@ -20,20 +25,24 @@
       </div>
       <div class="actions">
         {% if fixture.result_published and fixture.schedule_published %}
-          <span class="positive">{{ fixture.winner }} 胜 {{ fixture.loser }}</span>
+          <span class="positive">{{ fixture.winner }} 胜 {{ fixture.loser }}{% if fixture.score_summary %}（{{ fixture.score_summary }}）{% endif %}</span>
         {% else %}
+          {% if fixture.approved_leave and not fixture.winner %}
+            <a class="button secondary" href="{% url 'assistant-reassignment-workflow' fixture.pk %}">{% include 'icon.html' with name="sparkle" %}调赛建议</a>
+          {% endif %}
           <a class="link" href="{% url 'fixture-edit' tournament.pk fixture.pk %}">调整场次</a>
           {% if fixture.schedule_published %}
             <a class="button secondary" href="{% url 'result-record' fixture.pk %}">{% if fixture.winner %}修改赛果{% else %}登记赛果{% endif %}</a>
             {% if fixture.winner %}
               <form method="post" action="{% url 'publish-result' fixture.pk %}"
-                    data-confirm="第 {{ fixture.pk }} 场，{{ fixture.winner }} 胜 {{ fixture.loser }}。发布后立即计入积分，不能再修改赛果或调整场次。">
+                    data-confirm="第 {{ fixture.pk }} 场（{{ fixture.player_a }} 对 {{ fixture.player_b }}），胜方 {{ fixture.winner }}、负方 {{ fixture.loser }}，比分 {{ fixture.score_summary|default:'未填比分' }}。发布后立即计入积分，不能再修改赛果或调整场次。">
                 {% csrf_token %}
                 <input type="hidden" name="return_to" value="event">
                 <input type="hidden" name="winner_id" value="{{ fixture.winner_id }}">
+                <input type="hidden" name="result_revision" value="{{ fixture.revision }}">
                 <button>发布赛果</button>
               </form>
-              <strong class="pending">{{ fixture.winner }} 胜 {{ fixture.loser }}</strong>
+              <strong class="pending">{{ fixture.winner }} 胜 {{ fixture.loser }}{% if fixture.score_summary %}（{{ fixture.score_summary }}）{% endif %}</strong>
             {% endif %}
           {% else %}
             <form method="post" action="{% url 'schedule-publish' fixture.pk %}"
@@ -48,7 +57,10 @@
     <div class="empty">
       <h3>暂无场次</h3>
       {% if registration_count < 2 %}至少需要两名选手报名，目前已有 {{ registration_count }} 人。
-      {% else %}<a href="{% url 'fixture-create' tournament.pk %}">安排第一场对阵</a>{% endif %}
+      {% else %}
+        <a href="{% url 'fixture-create' tournament.pk %}">手动安排第一场对阵</a>
+        或 <a href="{% url 'assistant-schedule-workflow' tournament.pk %}">生成排赛草案</a>
+      {% endif %}
     </div>
   {% endfor %}
   <p class="empty" hidden>所有场次的赛果均已发布。</p>

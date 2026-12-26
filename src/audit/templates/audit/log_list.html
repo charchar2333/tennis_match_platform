@@ -32,6 +32,7 @@
                 <th scope="col">时间</th>
                 <th scope="col">操作者</th>
                 <th scope="col">操作类型</th>
+                <th scope="col">操作对象</th>
                 <th scope="col">来源 IP</th>
                 <th scope="col">变更前</th>
                 <th scope="col">变更后</th>
@@ -42,7 +43,8 @@
                 <tr>
                   <td><time datetime="{{ log.at|date:'c' }}">{{ log.at|date:'Y-m-d H:i:s' }}</time></td>
                   <td>{{ log.actor.username|default:"—" }}</td>
-                  <td>{{ log.action }}</td>
+                  <td title="{{ log.action }}">{{ log.action_label }}</td>
+                  <td>{{ log.target|default:"—" }}</td>
                   <td>{{ log.ip|default:"—" }}</td>
                   <td>{{ log.before_state|default:"—" }}</td>
                   <td>{{ log.after_state|default:"—" }}</td>

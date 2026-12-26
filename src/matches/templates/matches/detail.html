@@ -5,6 +5,9 @@
   <section class="hero hero--detail">
     <div class="actions">{% include 'matches/status.html' %} {{ tournament.get_event_type_display }}</div>
     <h1>{{ tournament.name }}</h1>
+    {% if tournament.format_note %}
+      <p class="hero-note">本赛事规程：{{ tournament.format_note }}</p>
+    {% endif %}
     <div class="signup-time">
       {% include 'icon.html' with name="calendar" %}报名时间
       <span>{{ tournament.signup_start|date:"Y-m-d H:i:s" }}</span> 至
@@ -14,6 +17,8 @@
       <div class="actions">
         {% if tournament.published %}
           <a class="button" href="{% url 'fixture-create' tournament.pk %}">{% include 'icon.html' with name="plus" %}安排场次</a>
+          <a class="button outline" href="{% url 'assistant-schedule-workflow' tournament.pk %}">{% include 'icon.html' with name="sparkle" %}排赛草案</a>
+          <a class="button outline" href="{% url 'notice-create' %}?tournament={{ tournament.pk }}">{% include 'icon.html' with name="bell" %}发布本赛公告</a>
         {% else %}
           <form method="post" action="{% url 'tournament-publish' tournament.pk %}"
                 data-confirm="发布「{{ tournament.name }}」后，所有登录用户可查看赛事，选手可在报名时段内直接报名。">
@@ -32,6 +37,24 @@
       {% endif %}
     {% endif %}
   </section>
+
+  {% if notices %}
+    <section class="panel board" aria-labelledby="event-notice-heading">
+      <div class="board-heading">
+        <h2 id="event-notice-heading">{% include 'icon.html' with name="bell" %}本赛事公告</h2>
+        <a class="link" href="{% url 'notice-list' %}">全部公告 {% include 'icon.html' with name="arrow" %}</a>
+      </div>
+      {% for item in notices %}
+        <article class="fixture">
+          <div>
+            <h3><a class="link" href="{% url 'notice-detail' item.pk %}">{{ item.title }}</a></h3>
+            <div class="meta">发布人 {{ item.author.username }} · 更新于 {{ item.updated_at|date:"Y-m-d H:i" }}</div>
+          </div>
+          <a class="button secondary" href="{% url 'notice-detail' item.pk %}">查看正文</a>
+        </article>
+      {% endfor %}
+    </section>
+  {% endif %}
 
   {% if not tournament.published %}
     <p class="empty panel">这是赛事草稿。发布后即可接受报名，至少两名选手报名后可以安排对阵。</p>
@@ -74,10 +97,15 @@
       <div class="board-heading"><h2 id="result-heading">{% include 'icon.html' with name="court" %}已发布赛果</h2></div>
       {% if results %}
         <table>
-          <thead><tr><th scope="col">场次</th><th scope="col">胜者</th><th scope="col">负者</th></tr></thead>
+          <thead><tr><th scope="col">场次</th><th scope="col">胜者</th><th scope="col">负者</th><th scope="col">比分</th></tr></thead>
           <tbody>
           {% for fixture in results %}
-            <tr><td>#{{ fixture.pk }}</td><td class="positive">{{ fixture.winner }}</td><td>{{ fixture.loser }}</td></tr>
+            <tr>
+              <td>#{{ fixture.pk }}</td>
+              <td class="positive">{{ fixture.winner }}</td>
+              <td>{{ fixture.loser }}</td>
+              <td>{{ fixture.score_summary|default:"—" }}</td>
+            </tr>
           {% endfor %}
           </tbody>
         </table>
@@ -86,7 +114,7 @@
     <section class="panel board" id="ranking" aria-labelledby="ranking-heading">
       <div class="board-heading">
         <h2 id="ranking-heading">{% include 'icon.html' with name="cup" %}积分排名</h2>
-        <small>仅统计已发布赛果，胜 1 分，负 0 分，同分并列</small>
+        <small>仅统计本赛事已发布单打赛果，胜 1 分，负 0 分，同分并列</small>
       </div>
       {% if ranking %}
         <table>

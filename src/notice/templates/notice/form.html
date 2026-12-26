@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+  <div class="form-page">
+    <a class="back" href="{% url 'notice-list' %}">{% include 'icon.html' with name="arrow" %}返回公告列表</a>
+    <section class="panel">
+      <div class="form-intro">
+        <h1>{{ title }}</h1>
+        <p>请核实赛事名称、时间与球场安排后再发布；公告正文将按纯文本安全转义展示。</p>
+      </div>
+      <form method="post" class="input-form input-form--stack">
+        {% csrf_token %}
+        {% if form.non_field_errors %}<div class="alert" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+        {% for field in form.visible_fields %}
+          <div class="field field-{{ field.name }}">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}{{ field.errors }}
+          </div>
+        {% endfor %}
+        <div class="actions">
+          <a class="button secondary" href="{% if announcement %}{% url 'notice-detail' announcement.pk %}{% else %}{% url 'notice-list' %}{% endif %}">取消</a>
+          <button type="submit">{{ submit_label }}</button>
+        </div>
+      </form>
+    </section>
+  </div>
+{% endblock %}

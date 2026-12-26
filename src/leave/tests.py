@@ -116,8 +116,8 @@ class LeaveTests(TestCase):
         self.fixture.refresh_from_db()
         self.assertIsNone(self.fixture.referee_id)
         log = AuditLog.objects.get(action="leave_decide")
-        self.assertEqual(log.before_state, LeaveStatus.PENDING)
-        self.assertEqual(log.after_state, LeaveStatus.APPROVED)
+        self.assertEqual(log.before_state, f"leave={leave.pk} status={LeaveStatus.PENDING}")
+        self.assertEqual(log.after_state, f"leave={leave.pk} status={LeaveStatus.APPROVED}")
         self.assertEqual(log.ip, "127.0.0.1")
 
     def test_missing_work_group_denies_manager_access(self):

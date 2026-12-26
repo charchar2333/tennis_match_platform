@@ -76,17 +76,24 @@ def main(scratch):
     scratch = Path(scratch)
     label = uuid4().hex[:10]
     env = {
-        **os.environ, "DJANGO_DEBUG": "true", "DJANGO_SETTINGS_MODULE": "config.settings",
+        **os.environ,
+        "DJANGO_DEBUG": "true",
+        "DJANGO_SETTINGS_MODULE": "config.settings",
         "DJANGO_SECRET_KEY": secrets.token_urlsafe(64),
         "DJANGO_DB_PATH": str(scratch / f"smoke-{label}.sqlite3"),
+        "AI_ONLINE_ENABLED": "false",
         "PYTHONUTF8": "1",
     }
     password = "Demo1" + secrets.token_urlsafe(22)
     password_file = scratch / f"smoke-{label}.password"
     password_file.write_text(password, encoding="utf-8")
     try:
-        for args in (("migrate", "--noinput"), ("seed_demo", "--password-file", str(password_file)),
-                     ("migrate", "--check"), ("makemigrations", "--check", "--dry-run")):
+        for args in (
+            ("migrate", "--noinput"),
+            ("seed_demo", "--password-file", str(password_file)),
+            ("migrate", "--check"),
+            ("makemigrations", "--check", "--dry-run"),
+        ):
             subprocess.run([sys.executable, "manage.py", *args], cwd=source, env=env, check=True)
     finally:
         password_file.unlink()
@@ -118,30 +125,62 @@ def exercise(port, password):
     def stamp(value):
         return value.isoformat(timespec="seconds").split("+")[0]
 
+    # 1. 创建并发布网球单打赛事（含赛制说明）与关联赛事公告
     _, event, _ = staff.post("/matches/new/", {
-        "name": "网球现场演示", "event_type": "singles",
+        "name": "网球社秋季单打现场演示",
+        "event_type": "singles",
+        "format_note": "一盘 6 局抢七制",
         "signup_start": stamp(now - timedelta(hours=1)),
         "signup_end": stamp(now + timedelta(days=1)),
     })
     a.request("GET", event, expected=404)
     staff.post(event + "publish/", {"return_to": "event"})
+
+    _, notice_url, _ = staff.post("/notices/new/", {
+        "title": "秋季单打签到须知",
+        "tournament": 1,
+        "body": "开赛前 10 分钟在东区球场签到。",
+    })
+    assert "秋季单打签到须知" in a.get(notice_url)
+    assert "网球单打通用计分" in a.get("/guide/")
+
+    # 2. 报名与防跨站保护
     a.post(event + "register/", expected=403, token=False)
     for player in (a, b, c):
         player.post(event + "register/", {"return_to": "event"})
-        assert "网球现场演示" in player.get("/matches/registrations/mine/")
+        assert "网球社秋季单打现场演示" in player.get("/matches/registrations/mine/")
     assert all(f"demo_player_{suffix}" in staff.get(event + "registrations/") for suffix in "abc")
 
-    # Seeded accounts have deterministic IDs in this newly migrated, empty database.
+    # 3. 并发订场冲突检查（R03）：同球场同时段仅一方成功
     data = {
-        "player_a": 3, "player_b": 4, "referee": "", "court": "演示一号场",
+        "player_a": 3,
+        "player_b": 4,
+        "referee": "",
+        "court": "演示一号场",
         "scheduled_at": stamp(now + timedelta(days=2)),
+        "interval_minutes": 60,
     }
-    staff.post(event + "fixtures/new/", data)
-    staff.post(event + "fixtures/new/", {**data, "court": "演示二号场"})
+    create_gate = Barrier(2)
+
+    def arrange(operator):
+        create_gate.wait(timeout=10)
+        return operator.post(event + "fixtures/new/", data, expected=None)[0]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(arrange, (staff, manager))) == [302, 400]
+
+    # 同一对选手在 60 分钟间隔内排第二场被拒绝，间隔 2 小时后成功
+    staff.post(event + "fixtures/new/", {**data, "court": "演示二号场"}, expected=400)
+    staff.post(event + "fixtures/new/", {
+        **data,
+        "court": "演示二号场",
+        "scheduled_at": stamp(now + timedelta(days=2, hours=2)),
+    })
     assert "演示一号场" not in a.get(event)
     for fixture in (1, 2):
         staff.post(f"/matches/fixtures/{fixture}/schedule/", {"return_to": "event"})
 
+    # 4. 双裁判并发认领同一场（仅一人成功）
     gate = Barrier(2)
 
     def claim(name):
@@ -153,29 +192,59 @@ def exercise(port, password):
     assert sorted(claims.values()) == [200, 409], claims
     winner_ref = next(name for name, status in claims.items() if status == 200)
     assert "演示一号场" in refs[winner_ref].get("/matches/fixtures/mine/")
-    staff.post("/matches/fixtures/1/result/", {"winner_id": 3, "loser_id": 4})
-    assert "<td>demo_player_a</td><td>1</td>" not in a.get(event)
-    staff.post("/matches/fixtures/1/publish/", {"return_to": "event"})
-    assert "<td>demo_player_a</td><td>1</td>" in a.get(event)
-    assert "<td>demo_player_b</td><td>0</td>" in a.get(event)
 
+    # 5. 比分登记、版本确认与单打积分榜（R04）
+    staff.post("/matches/fixtures/1/result/", {
+        "winner_id": 3,
+        "loser_id": 4,
+        "score_summary": "6–4, 6–3",
+    })
+    assert "<td>demo_player_a</td><td>1</td>" not in a.get(event)
+    reviewed = Inputs(staff.get(event)).fields["result_revision"]
+    staff.post("/matches/fixtures/1/publish/", {
+        "return_to": "event",
+        "winner_id": 3,
+        "result_revision": reviewed,
+    })
+    event_html = a.get(event)
+    assert "6–4, 6–3" in event_html
+    assert "<td>demo_player_a</td><td>1</td>" in event_html
+    assert "<td>demo_player_b</td><td>0</td>" in event_html
+
+    # 6. 请假获批、离线赛事助手查询与调赛
     refs["ref_a"].post("/matches/fixtures/2/claim/", {"return_to": "event"})
     refs["ref_a"].post("/leave/apply/", {"fixture_id": 2, "reason": "课程时间冲突"})
     assert "课程时间冲突" in manager.get("/leave/")
     manager.post("/leave/1/review/", {"action": "approve"})
     assert "已批准" in refs["ref_a"].get("/leave/")
-    assert "演示二号场" in refs["ref_a"].get("/matches/fixtures/mine/")
     assert "本场有已批准的请假单" in staff.get(event)
+
+    _, _, assistant_body = a.post(
+        "/assistant/",
+        {"question": "查看我的下一场比赛与报名安排"},
+        expected=200,
+    )
+    assert "演示二号场" in assistant_body
+
     edit = event + "fixtures/2/edit/"
     revision = Inputs(staff.get(edit)).fields["revision"]
     staff.post(edit, {
-        **data, "player_a": 5, "referee": 7, "court": "调整后二号场",
-        "scheduled_at": stamp(now + timedelta(days=2, hours=1)), "revision": revision,
+        **data,
+        "player_a": 5,
+        "referee": 7,
+        "court": "调整后二号场",
+        "scheduled_at": stamp(now + timedelta(days=2, hours=3)),
+        "revision": revision,
     })
     assert "调整后二号场" in refs["ref_b"].get("/matches/fixtures/mine/")
     assert "演示二号场" not in refs["ref_a"].get("/matches/fixtures/mine/")
     assert "demo_player_c 对 demo_player_b" in a.get(event)
-    print("HTTP smoke passed: event, enrollment, schedule, concurrent claim, result, ranking, leave and manual adjustment.")
+    assert "本场有已批准的请假单" not in staff.get(event)
+
+    # 7. 撤回公告后旧链接不再展示正文
+    staff.post(notice_url + "withdraw/")
+    a.request("GET", notice_url, expected=404)
+    print("HTTP smoke passed: tennis club singles, notices, guide, offline assistant, concurrent claim/booking, score confirmation, leave and adjustment.")
 
 
 if __name__ == "__main__":

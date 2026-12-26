@@ -1,0 +1,97 @@
+{% extends 'base.html' %}
+{% block title %}请假调赛建议 · 第 #{{ fixture.pk }} 场{% endblock %}
+{% block content %}
+  <a class="back" href="{% url 'tournament-detail' tournament.pk %}">{% include 'icon.html' with name="arrow" %}返回 {{ tournament.name }}</a>
+
+  <section class="hero hero--detail">
+    <p class="eyebrow">Leave Reassignment · UC-20</p>
+    <h1>第 #{{ fixture.pk }} 场 · 获批请假调赛建议</h1>
+    <p class="hero-note">
+      当前安排：{{ fixture.player_a.username }} 对 {{ fixture.player_b.username }} ·
+      {{ fixture.scheduled_at|date:"Y-m-d H:i"|default:"时间待定" }} · {{ fixture.court|default:"场地待定" }} ·
+      主裁 {{ fixture.referee.username|default:"空缺" }}
+    </p>
+    {% if absent_labels %}
+      <p class="hero-note">当前时段仍待处理的获批缺席：{{ absent_labels|join:"、" }}（不读取请假私人事由）</p>
+    {% endif %}
+  </section>
+
+  {% if error %}
+    <div class="alert" role="alert">{{ error }}</div>
+  {% endif %}
+
+  <section class="panel">
+    <div class="form-intro">
+      <h2>生成调赛候选方案</h2>
+      <p>系统默认优先提供改期方案。若仅有主裁请假可替换空闲裁判；选手替补须符合本赛事规程并确认已报名资格。无合适方案时原场次保持不变。</p>
+    </div>
+    <form method="post" class="input-form input-form--stack">
+      {% csrf_token %}
+      {% for field in form.visible_fields %}
+        <div class="field field--checkbox">
+          <label class="checkbox-label" for="{{ field.id_for_label }}">{{ field }} {{ field.label }}</label>
+          {{ field.errors }}
+        </div>
+      {% endfor %}
+      <div class="actions">
+        <a class="button secondary" href="{% url 'fixture-edit' tournament.pk fixture.pk %}">改用手动调整场次</a>
+        <button type="submit">生成无冲突调赛建议</button>
+      </div>
+    </form>
+  </section>
+
+  {% if pending_drafts|length > 1 %}
+    <section class="panel">
+      <h2>选择待确认调赛建议</h2>
+      <div class="actions">
+        {% for draft in pending_drafts %}
+          <a class="button secondary" href="?draft={{ draft.pk }}">#{{ draft.pk }} · {{ draft.created_by.username }}</a>
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
+  {% if pending_draft %}
+    <section class="panel board" aria-labelledby="reassignment-draft-heading">
+      <div class="board-heading">
+        <div>
+          <h2 id="reassignment-draft-heading">{% include 'icon.html' with name="sparkle" %}待确认调赛建议 #{{ pending_draft.pk }}</h2>
+          <p class="meta">生成人：{{ pending_draft.created_by.username }} · {{ pending_draft.summary }}</p>
+        </div>
+        <span class="badge draft">待人工确认</span>
+      </div>
+      <form method="post" action="{% url 'assistant-draft-apply' pending_draft.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="revision" value="{{ revision }}">
+        {% for item in pending_draft.proposals_json %}
+          <article class="fixture">
+            <label class="checkbox-row">
+              <input type="radio" name="selected_indices" value="{{ forloop.counter0 }}" {% if forloop.first %}checked{% endif %}>
+              <div>
+                <h3>{{ item.title }}</h3>
+                <div class="meta">
+                  <span>新对阵：{{ item.player_a_name }} 对 {{ item.player_b_name }}</span>
+                  <span>· 新时间：{{ item.scheduled_display }}</span>
+                  <span>· 球场：{{ item.court }}</span>
+                  <span>· 主裁：{{ item.referee_name }}</span>
+                </div>
+                {% if item.diff %}
+                  <p class="diff-line">变更对比：{{ item.diff|join:" ｜ " }}</p>
+                {% endif %}
+                <p class="meta">{{ item.reason }}</p>
+              </div>
+            </label>
+          </article>
+        {% endfor %}
+        <div class="doc-footer actions">
+          <button type="submit">确认采纳所选方案</button>
+        </div>
+      </form>
+      <div class="doc-footer actions">
+        <form method="post" action="{% url 'assistant-draft-discard' pending_draft.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="secondary">放弃整份建议</button>
+        </form>
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}
