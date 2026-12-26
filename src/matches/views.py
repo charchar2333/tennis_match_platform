@@ -58,9 +58,17 @@ def tournament_detail(request, pk):
     tournament = get_object_or_404(catalog(user), pk=pk)
     can_manage = user.role in STAFF_ROLES
     schedules = _schedules(tournament)
-    schedule = list(schedules.filter(schedule_published=True)) if tournament.published else []
+    schedule = (
+        list(
+            schedules.filter(schedule_published=True).annotate(
+                approved_leave=Exists(active_leave_subquery())
+            )
+        )
+        if tournament.published
+        else []
+    )
     for item in schedule:
-        item.can_claim = item.is_claimable(now)
+        item.can_claim = item.is_claimable(now) and not item.approved_leave
     results = list(published_results(tournament))
     managed_fixtures = ()
     if can_manage:

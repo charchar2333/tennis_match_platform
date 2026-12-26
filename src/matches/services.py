@@ -248,8 +248,9 @@ def save_fixture(
 
 def publish_schedule(staff, fixture, ip=None, *, expected_revision=None):
     require_role(staff, *STAFF_ROLES)
+    target_revision = fixture.revision if expected_revision is None else expected_revision
     fixture.refresh_from_db()
-    if expected_revision is not None and expected_revision != fixture.revision:
+    if target_revision != fixture.revision:
         raise MatchError("场次信息已更新，请刷新页面核对最新安排后再发布")
     if fixture.schedule_published:
         raise MatchError("赛程已更新或已发布")
@@ -271,9 +272,10 @@ def publish_schedule(staff, fixture, ip=None, *, expected_revision=None):
 
 def claim_fixture(referee, fixture, ip=None, *, expected_revision=None):
     require_role(referee, Role.REFEREE)
+    target_revision = fixture.revision if expected_revision is None else expected_revision
     fixture.refresh_from_db()
     now = timezone.now()
-    if expected_revision is not None and expected_revision != fixture.revision:
+    if target_revision != fixture.revision:
         if fixture.referee_id is not None:
             raise MatchError("该场次已被认领，请刷新页面")
         raise MatchError("场次安排已更新，请刷新页面核对最新时间与场地后再认领")

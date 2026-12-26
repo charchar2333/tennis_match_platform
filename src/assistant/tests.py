@@ -515,3 +515,15 @@ class TennisAssistantDeveloperTests(TestCase):
         self.assertNotIn(frozenset((p_c.pk, p_d.pk)), pair_sets)
         covered_ids = {pid for pair in pair_sets for pid in pair}
         self.assertEqual(covered_ids, {p_a.pk, p_b.pk, p_c.pk, p_d.pk})
+
+        # 6 人非二分奇环缩花场景（剩余可用边为五元环+双尾：必须触发 blossom 缩花才能达到最大匹配 3 场 0 轮空）
+        from assistant.workflows import _maximum_single_round_matching
+        ids = [1, 2, 3, 4, 5, 6]
+        allowed = {frozenset(e) for e in ((1, 2), (2, 3), (3, 4), (4, 5), (5, 1), (1, 6), (3, 6))}
+        all_edges = {frozenset((ids[i], ids[j])) for i in range(6) for j in range(i + 1, 6)}
+        existing = all_edges - allowed
+        matched = _maximum_single_round_matching(ids, existing)
+        self.assertEqual(len(matched), 3)
+        self.assertEqual({p for pair in matched for p in pair}, set(ids))
+        for a, b in matched:
+            self.assertNotIn(frozenset((a, b)), existing)

@@ -240,6 +240,7 @@ class MatchFlowTests(TestCase):
             scheduled_at=base_at + timedelta(minutes=30),
         )
         Fixture.objects.filter(pk=other_court_game.pk).update(schedule_published=True)
+        other_court_game.refresh_from_db()
         with self.assertRaises(MatchError):
             claim_fixture(self.referee, other_court_game)
         claim_fixture(self.referee_b, other_court_game)
@@ -356,12 +357,25 @@ class MatchFlowTests(TestCase):
         self.assertEqual(list(standings(Fixture.objects.filter(tournament=self.open_event, result_published=True))), [])
         self.assertFalse(AuditLog.objects.filter(action="result_publish").exists())
 
-        # 开赛后允许登记并发布赛果
-        Fixture.objects.filter(pk=fixture.pk).update(scheduled_at=timezone.now() - timedelta(minutes=30))
+        # 开赛后允许登记并发布赛果；同时验证恰好开赛时刻（== now）允许、无开赛时间（None）拒绝
+        no_time = Fixture.objects.create(
+            tournament=self.open_event,
+            player_a=self.third,
+            player_b=self.fourth,
+            scheduled_at=None,
+            court="二号场",
+            schedule_published=True,
+        )
+        with self.assertRaises(MatchError):
+            record_result(self.staff, no_time, self.third, self.fourth, {}, "127.0.0.1")
+
+        exact_now = timezone.now().replace(microsecond=0)
+        Fixture.objects.filter(pk=fixture.pk).update(scheduled_at=exact_now, winner=None, score_summary="")
         fixture.refresh_from_db()
-        record_result(self.staff, fixture, self.player, self.other, {}, "127.0.0.1", score_summary="6–4")
-        fixture.refresh_from_db()
-        publish_result(self.staff, fixture, self.player, {}, "127.0.0.1")
+        with patch("matches.services.timezone.now", return_value=exact_now):
+            record_result(self.staff, fixture, self.player, self.other, {}, "127.0.0.1", score_summary="6–4")
+            fixture.refresh_from_db()
+            publish_result(self.staff, fixture, self.player, {}, "127.0.0.1")
         fixture.refresh_from_db()
         self.assertTrue(fixture.result_published)
 
@@ -424,6 +438,24 @@ class MatchFlowTests(TestCase):
         self.assertEqual(fixture.referee, self.referee)
         self.assertEqual(AuditLog.objects.filter(action="fixture_claim").count(), 1)
 
+        # 服务层直接调用（不显式传 expected_revision）传入旧内存对象也必须拦截
+        stale_draft = save_fixture(
+            self.staff, self.open_event,
+            player_a=self.player, player_b=self.other, referee=None,
+            court="A场", scheduled_at=start + timedelta(hours=3),
+        )
+        stale_copy = Fixture.objects.get(pk=stale_draft.pk)
+        save_fixture(
+            self.staff, self.open_event,
+            player_a=self.player, player_b=self.other, referee=None,
+            court="B场", scheduled_at=start + timedelta(hours=4), fixture=stale_draft,
+        )
+        from matches.services import publish_schedule
+        with self.assertRaises(MatchError):
+            publish_schedule(self.staff, stale_copy)
+        stale_draft.refresh_from_db()
+        self.assertFalse(stale_draft.schedule_published)
+
     def test_claimable_consistency_across_catalog_detail_assistant_and_claim(self):
         anchor = timezone.now().replace(microsecond=0)
         fixture = Fixture.objects.create(
@@ -485,6 +517,41 @@ class MatchFlowTests(TestCase):
             self.assertNotIn(reverse("fixture-claim", args=[fixture.pk]), detail.content.decode("utf-8"))
             self.assertEqual(len(tool_personal_schedule(self.referee)["vacant"]), 0)
 
+        # 存在已获批选手请假的空缺场次，四处入口均应一致判定为不可认领
+        leave_game = Fixture.objects.create(
+            tournament=self.open_event,
+            player_a=self.third,
+            player_b=self.fourth,
+            referee=None,
+            court="二号场",
+            scheduled_at=anchor + timedelta(hours=3),
+            schedule_published=True,
+            result_published=False,
+        )
+        LeaveRequest.objects.create(
+            applicant=self.third,
+            fixture=leave_game,
+            reason="临时有事",
+            status=LeaveStatus.APPROVED,
+            original_start=leave_game.scheduled_at,
+            original_role=Role.PLAYER,
+        )
+        self.assertEqual(catalog(self.referee).get(pk=self.open_event.pk).vacancies, 0)
+        detail_lv = self.client.get(reverse("tournament-detail", args=[self.open_event.pk]))
+        self.assertNotIn(reverse("fixture-claim", args=[leave_game.pk]), detail_lv.content.decode("utf-8"))
+        self.assertContains(detail_lv, "待调赛")
+        asst_ev = tool_visible_tournaments(self.referee, asking_claim=True)
+        self.assertEqual(asst_ev["claimable_fixtures"], [])
+        self.assertEqual(asst_ev["items"][0]["unassigned_referee_matches"], 0)
+        self.assertEqual(tool_personal_schedule(self.referee)["vacant"], [])
+        self.assertEqual(
+            self.client.post(
+                reverse("fixture-claim", args=[leave_game.pk]),
+                {"revision": leave_game.revision},
+            ).status_code,
+            409,
+        )
+
     def test_result_publish_audit_records_target_winner_and_score_across_matches(self):
         past = timezone.now() - timedelta(hours=2)
         f1 = Fixture.objects.create(
@@ -507,3 +574,13 @@ class MatchFlowTests(TestCase):
         self.assertEqual(logs[1].target, f"场次 #{f2.pk}")
         self.assertEqual(logs[1].before_state, "unpublished")
         self.assertEqual(logs[1].after_state, f"published fixture={f2.pk} winner={self.fourth.pk} score=7–6, 6–3")
+
+        # 空比分时 after_state 不应残留多余空格或 score=
+        f3 = Fixture.objects.create(
+            tournament=self.open_event, player_a=self.player, player_b=self.third,
+            scheduled_at=past + timedelta(minutes=20), court="三号场", schedule_published=True,
+            winner=self.third, score_summary="",
+        )
+        publish_result(self.staff, f3, self.third, {}, "127.0.0.1")
+        log3 = AuditLog.objects.filter(action="result_publish", target=f"场次 #{f3.pk}").get()
+        self.assertEqual(log3.after_state, f"published fixture={f3.pk} winner={self.third.pk}")

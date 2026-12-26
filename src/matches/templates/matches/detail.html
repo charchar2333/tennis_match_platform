@@ -86,7 +86,10 @@
               <form method="post" action="{% url 'fixture-claim' fixture.pk %}">
                 {% csrf_token %}<input type="hidden" name="return_to" value="event"><input type="hidden" name="revision" value="{{ fixture.revision }}"><button>认领主裁</button>
               </form>
-            {% elif user.role == 'referee' and not fixture.result_published %}<span class="meta">主裁空缺（已开赛不可认领）</span>
+            {% elif user.role == 'referee' and not fixture.result_published %}
+              {% if fixture.approved_leave %}<span class="meta">待调赛（暂不可认领）</span>
+              {% elif not fixture.scheduled_at %}<span class="meta">时间待定（暂不可认领）</span>
+              {% else %}<span class="meta">主裁空缺（已开赛不可认领）</span>{% endif %}
             {% else %}<span class="meta">主裁空缺</span>{% endif %}
             {% if fixture.result_published %}<a class="link" href="#results">查看赛果 {% include 'icon.html' with name="arrow" %}</a>{% endif %}
           </div>

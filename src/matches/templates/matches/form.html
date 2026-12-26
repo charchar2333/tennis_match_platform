@@ -24,7 +24,7 @@
         {% csrf_token %}
         {% for field in form.hidden_fields %}{{ field }}{{ field.errors }}{% endfor %}
         {% if form.non_field_errors %}<div class="alert" role="alert">{{ form.non_field_errors }}</div>{% endif %}
-        {% if result_blocked_reason %}<p class="alert" role="alert">{{ result_blocked_reason }}</p>{% endif %}
+        {% if result_blocked_reason and not form.non_field_errors %}<p class="alert" role="alert">{{ result_blocked_reason }}</p>{% endif %}
         {% if short_roster %}
           <p class="alert">可参赛的已报名选手不足两人。<a href="{% url 'tournament-registrations' tournament.pk %}">查看报名名单</a></p>
         {% endif %}
