@@ -87,6 +87,7 @@ def tournament_detail(request, pk):
         )
     return render(request, "matches/detail.html", {
         "tournament": tournament,
+        "tournament_revision": services.tournament_revision(tournament) if can_manage else "",
         "can_manage": can_manage,
         "schedule": schedule,
         "results": results,
@@ -151,7 +152,10 @@ def tournament_publish(request, pk):
     tournament = get_object_or_404(Tournament, pk=pk)
     try:
         services.reject_target_state(request.POST)
-        services.publish_tournament(request.user, tournament, client_ip(request))
+        services.publish_tournament(
+            request.user, tournament, client_ip(request),
+            expected_revision=request.POST.get("revision", ""),
+        )
     except services.MatchError as exc:
         return _error(request, tournament, exc)
     return _done(request, tournament, "赛事已发布，选手可在报名时段内报名。", id=pk, published=True)

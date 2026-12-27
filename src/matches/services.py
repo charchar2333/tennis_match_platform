@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils import timezone
 
 from audit.services import record
@@ -61,6 +61,14 @@ def _validate_tournament(name, event_type, signup_start, signup_end, format_note
         raise MatchError("赛制说明长度不能超过 80 字且不可包含控制字符")
 
 
+def _lock_tournament(tournament_id):
+    # 先执行无值变化的 UPDATE，在 SQLite 事务首条语句获取 RESERVED 写锁，避免并发 DEFERRED 升级死锁；
+    # 在支持行锁的数据库上同时锁定目标赛事行。
+    if not Tournament.objects.filter(pk=tournament_id).update(published=F("published")):
+        raise MatchError("赛事不存在，请刷新后重试")
+    return Tournament.objects.select_for_update().get(pk=tournament_id)
+
+
 @transaction.atomic
 def create_tournament(
     staff, *, name, signup_start, signup_end, event_type=Tournament.EventType.SINGLES,
@@ -69,6 +77,8 @@ def create_tournament(
     require_role(staff, *STAFF_ROLES)
     clean_type = event_type or Tournament.EventType.SINGLES
     clean_note = (format_note or "").strip()
+    signup_start = signup_start.replace(microsecond=0)
+    signup_end = signup_end.replace(microsecond=0)
     _validate_tournament(name, clean_type, signup_start, signup_end, clean_note)
     tournament = Tournament.objects.create(
         name=name.strip(),
@@ -98,46 +108,58 @@ def tournament_revision(event):
 def update_tournament(staff, tournament, *, revision, name, event_type, format_note,
                       signup_start, signup_end, ip=None):
     require_role(staff, *STAFF_ROLES)
-    _validate_tournament(name, event_type, signup_start, signup_end, format_note)
-    # Lock before reading registrations; SQLite serializes writers at the conditional update.
-    current = Tournament.objects.select_for_update().get(pk=tournament.pk)
+    clean_note = (format_note or "").strip()
+    signup_start = signup_start.replace(microsecond=0)
+    signup_end = signup_end.replace(microsecond=0)
+    _validate_tournament(name, event_type, signup_start, signup_end, clean_note)
+    current = _lock_tournament(tournament.pk)
     stale = "赛事信息已变更，请返回详情页重新编辑。"
     if tournament_revision(current) != revision:
         raise MatchError(stale)
     if event_type != current.event_type:
         raise MatchError("不能变更比赛项目")
+    cur_start = current.signup_start.replace(microsecond=0)
+    cur_end = current.signup_end.replace(microsecond=0)
     if current.registrations.exists():
-        if signup_start > current.signup_start:
+        if signup_start > cur_start:
             raise MatchError("已有选手报名，不能推迟报名开始时间。")
-        if signup_end < current.signup_end and signup_end < timezone.now():
+        if signup_end < cur_end and signup_end < timezone.now():
             raise MatchError("已有选手报名，不能将截止时间提前到过去。")
     before = _event_state(current)
-    changes = dict(name=name.strip(), format_note=format_note.strip(),
+    changes = dict(name=name.strip(), format_note=clean_note,
                    signup_start=signup_start, signup_end=signup_end)
     old = {field: getattr(current, field) for field in changes}
-    if old == changes:
+    old_normalized = {**old, "signup_start": cur_start, "signup_end": cur_end}
+    if old_normalized == changes:
         return current
     if not Tournament.objects.filter(pk=current.pk, published=current.published,
                                      event_type=current.event_type, **old).update(**changes):
         raise MatchError(stale)
     current.refresh_from_db()
     record(actor=staff, action="tournament_edit", ip=ip,
-           before=before, after=_event_state(current))
+           target=f"赛事 #{current.pk}", before=before, after=_event_state(current))
     return current
 
 
 @transaction.atomic
-def publish_tournament(staff, tournament, ip=None):
+def publish_tournament(staff, tournament, ip=None, *, expected_revision=None):
     require_role(staff, *STAFF_ROLES)
+    target_revision = tournament_revision(tournament) if expected_revision is None else expected_revision
+    current = _lock_tournament(tournament.pk)
+    if current.published:
+        raise MatchError("赛事已发布")
+    if tournament_revision(current) != target_revision:
+        raise MatchError("赛事信息已变更，请刷新页面核对后再发布。")
     _validate_tournament(
-        tournament.name, tournament.event_type, tournament.signup_start,
-        tournament.signup_end, tournament.format_note,
+        current.name, current.event_type, current.signup_start,
+        current.signup_end, current.format_note,
     )
-    if not Tournament.objects.filter(pk=tournament.pk, published=False).update(published=True):
+    if not Tournament.objects.filter(pk=current.pk, published=False).update(published=True):
         raise MatchError("赛事已发布")
     record(
         actor=staff, action="tournament_publish", ip=ip,
-        before="draft", after=f"tournament={tournament.pk} published",
+        target=f"赛事 #{current.pk}",
+        before="draft", after=f"tournament={current.pk} published",
     )
 
 
@@ -147,7 +169,10 @@ def register_player(player, tournament, ip=None):
         require_role(player, Role.PLAYER)
     except PermissionDenied as exc:
         raise RegistrationError("只有选手可以报名") from exc
-    tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
+    try:
+        tournament = _lock_tournament(tournament.pk)
+    except MatchError as exc:
+        raise RegistrationError("赛事不存在") from exc
     if not tournament.published or tournament.event_type != Tournament.EventType.SINGLES:
         raise RegistrationError("只能报名已发布的单打赛事")
     now = timezone.now()

@@ -204,12 +204,20 @@ def schedule_plan_revision(tournament):
     return sha256(repr(token).encode()).hexdigest()
 
 
+NO_SUBSTITUTE_KEYWORDS = ("禁止替补", "不允许替补", "不可替补", "不得换人")
+
+
+def _forbids_player_substitute(format_note):
+    return any(kw in (format_note or "") for kw in NO_SUBSTITUTE_KEYWORDS)
+
+
 def reassignment_revision(fixture, applicants=None):
-    """汇总目标场次快照、全平台场次与当前有效请假缺席集合版本（SEC-REQ-13、R01）。"""
+    """汇总目标场次快照、赛事规程、全平台场次与当前有效请假缺席集合版本（SEC-REQ-13、R01）。"""
     if applicants is None:
         applicants = active_absent_user_ids(fixture)
     token = (
         fixture.revision,
+        fixture.tournament.format_note,
         sorted(applicants),
         _all_fixtures_signature(),
         leave_state_signature(),
@@ -572,10 +580,7 @@ def generate_reassignment_draft(staff, fixture, *, allow_player_substitute=True,
     player_a_on_leave = fixture.player_a_id in approved_leaves
     player_b_on_leave = fixture.player_b_id in approved_leaves
 
-    forbids_sub = any(
-        kw in (fixture.tournament.format_note or "")
-        for kw in ("禁止替补", "不允许替补", "不可替补", "不得换人")
-    )
+    forbids_sub = _forbids_player_substitute(fixture.tournament.format_note)
     can_sub_player = bool(allow_player_substitute) and not forbids_sub
 
     referees = list(User.objects.filter(role=Role.REFEREE, is_active=True).order_by("username"))
@@ -901,7 +906,7 @@ def apply_workflow_draft(staff, draft, selected_indices, payload, ip=None):
             AIWorkflowDraft.objects.filter(
                 pk=draft.pk, status=AIWorkflowDraft.Status.PENDING
             ).update(status=AIWorkflowDraft.Status.DISCARDED)
-            raise WorkflowError("比赛安排或请假情况已更新，原调赛建议已失效，请重新生成")
+            raise WorkflowError("比赛安排、赛事规程或请假情况已更新，原调赛建议已失效，请重新生成")
 
     tz = timezone.get_current_timezone()
 
@@ -970,8 +975,12 @@ def apply_workflow_draft(staff, draft, selected_indices, payload, ip=None):
                 raise WorkflowError("请仅选择 1 套调赛方案确认执行")
             target_fixture = Fixture.objects.select_related("tournament").get(pk=draft.target_fixture_id)
             if target_fixture.result_published or target_fixture.winner_id is not None or reassignment_revision(target_fixture) != draft.source_revision:
-                raise WorkflowError("比赛安排或请假情况已更新，原调赛建议已失效，请重新生成")
+                raise WorkflowError("比赛安排、赛事规程或请假情况已更新，原调赛建议已失效，请重新生成")
             item = proposals[clean_indices[0]]
+            if item.get("strategy") == "swap_player" and _forbids_player_substitute(
+                target_fixture.tournament.format_note
+            ):
+                raise WorkflowError("赛事规程已禁止替补，无法应用替补调赛方案，请重新生成")
             player_a = User.objects.filter(pk=item.get("player_a_id")).first()
             player_b = User.objects.filter(pk=item.get("player_b_id")).first()
             referee = (

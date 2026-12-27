@@ -537,3 +537,48 @@ class TennisAssistantDeveloperTests(TestCase):
         self.assertEqual({p for pair in matched for p in pair}, set(ids))
         for a, b in matched:
             self.assertNotIn(frozenset((a, b)), existing)
+
+    def test_editing_format_note_to_forbid_substitute_invalidates_reassignment_draft(self):
+        from matches.services import tournament_revision, update_tournament
+
+        self._enroll(3)
+        fixture = Fixture.objects.create(
+            tournament=self.event,
+            player_a=self.players[0],
+            player_b=self.players[1],
+            referee=self.ref_1,
+            scheduled_at=self.start_at,
+            court="一号场",
+            schedule_published=True,
+        )
+        LeaveRequest.objects.create(
+            applicant=self.players[0],
+            fixture=fixture,
+            reason="虚构课程冲突",
+            status=LeaveStatus.APPROVED,
+        )
+        draft = generate_reassignment_draft(self.staff, fixture, allow_player_substitute=True)
+        swap_idx = next(
+            idx for idx, p in enumerate(draft.proposals_json) if p.get("strategy") == "swap_player"
+        )
+        update_tournament(
+            self.staff,
+            self.event,
+            revision=tournament_revision(self.event),
+            name=self.event.name,
+            event_type=self.event.event_type,
+            format_note="一盘 6 局抢七，禁止替补",
+            signup_start=self.event.signup_start,
+            signup_end=self.event.signup_end,
+        )
+        with self.assertRaises(WorkflowError):
+            apply_workflow_draft(
+                self.staff,
+                draft,
+                [swap_idx],
+                {"revision": draft.source_revision},
+            )
+        draft.refresh_from_db()
+        self.assertEqual(draft.status, AIWorkflowDraft.Status.DISCARDED)
+        fixture.refresh_from_db()
+        self.assertEqual(fixture.player_a_id, self.players[0].pk)
