@@ -14,7 +14,7 @@
 | 需求规格说明书（SRS） | [docs/submit/需求规格说明书.md](docs/submit/需求规格说明书.md) | 21 功能用例、16 安全需求、7 滥用用例及四级追踪表 |
 | 设计说明书（SDD） | [docs/submit/设计说明书.md](docs/submit/设计说明书.md) | 8 模块架构、数据字典、关键时序、安全设计与部署拓扑 |
 | 威胁建模报告 | [docs/submit/威胁建模报告.md](docs/submit/威胁建模报告.md) | DFD + 17 条 STRIDE 威胁工作表（状态列全部更新完毕） |
-| 测试计划与测试报告 | [docs/submit/测试计划与测试报告.md](docs/submit/测试计划与测试报告.md) | 50 功能/26 安全用例、152 条回归、Bandit & pip-audit 与四级证据链总表 |
+| 测试计划与测试报告 | [docs/submit/测试计划与测试报告.md](docs/submit/测试计划与测试报告.md) | 50 条功能、25 条有效安全用例。[PR #8 验收](docs/archive/PR8本地验收记录.md)原版 165/165、本地 170/170，ST-25 本机依赖一致性通过，ST-26 见部署自检记录 |
 | 部署手册 | [docs/submit/部署手册.md](docs/submit/部署手册.md) | 部署图定稿、华为云环境/步骤/配置清单、检查单与分级回滚方案 |
 | AI 工具使用说明 | [docs/submit/AI工具使用说明.md](docs/submit/AI工具使用说明.md) | 对照课程四阶段规范的工具清单、边界说明与标注方式 |
 | 作业提交检查表参考 | [docs/submit/小组作业提交清单说明.md](docs/submit/小组作业提交清单说明.md) | 对应《小组作业-第x组》填写说明 |
