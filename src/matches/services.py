@@ -1,4 +1,6 @@
 """赛事、报名、排赛、认领与赛果状态。主责：周启泰。"""
+import json
+from hashlib import sha256
 from datetime import timedelta
 
 from django.core.exceptions import PermissionDenied
@@ -79,6 +81,51 @@ def create_tournament(
     return tournament
 
 
+def _event_state(event):
+    return json.dumps({
+        "赛事编号": event.pk, "名称": event.name, "项目": event.event_type,
+        "赛制说明": event.format_note, "已发布": event.published,
+        "报名开始": timezone.localtime(event.signup_start).isoformat(),
+        "报名截止": timezone.localtime(event.signup_end).isoformat(),
+    }, ensure_ascii=False)
+
+
+def tournament_revision(event):
+    return sha256(_event_state(event).encode()).hexdigest()
+
+
+@transaction.atomic
+def update_tournament(staff, tournament, *, revision, name, event_type, format_note,
+                      signup_start, signup_end, ip=None):
+    require_role(staff, *STAFF_ROLES)
+    _validate_tournament(name, event_type, signup_start, signup_end, format_note)
+    # Lock before reading registrations; SQLite serializes writers at the conditional update.
+    current = Tournament.objects.select_for_update().get(pk=tournament.pk)
+    stale = "赛事信息已变更，请返回详情页重新编辑。"
+    if tournament_revision(current) != revision:
+        raise MatchError(stale)
+    if event_type != current.event_type:
+        raise MatchError("不能变更比赛项目")
+    if current.registrations.exists():
+        if signup_start > current.signup_start:
+            raise MatchError("已有选手报名，不能推迟报名开始时间。")
+        if signup_end < current.signup_end and signup_end < timezone.now():
+            raise MatchError("已有选手报名，不能将截止时间提前到过去。")
+    before = _event_state(current)
+    changes = dict(name=name.strip(), format_note=format_note.strip(),
+                   signup_start=signup_start, signup_end=signup_end)
+    old = {field: getattr(current, field) for field in changes}
+    if old == changes:
+        return current
+    if not Tournament.objects.filter(pk=current.pk, published=current.published,
+                                     event_type=current.event_type, **old).update(**changes):
+        raise MatchError(stale)
+    current.refresh_from_db()
+    record(actor=staff, action="tournament_edit", ip=ip,
+           before=before, after=_event_state(current))
+    return current
+
+
 @transaction.atomic
 def publish_tournament(staff, tournament, ip=None):
     require_role(staff, *STAFF_ROLES)
@@ -94,11 +141,13 @@ def publish_tournament(staff, tournament, ip=None):
     )
 
 
+@transaction.atomic
 def register_player(player, tournament, ip=None):
     try:
         require_role(player, Role.PLAYER)
     except PermissionDenied as exc:
         raise RegistrationError("只有选手可以报名") from exc
+    tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
     if not tournament.published or tournament.event_type != Tournament.EventType.SINGLES:
         raise RegistrationError("只能报名已发布的单打赛事")
     now = timezone.now()

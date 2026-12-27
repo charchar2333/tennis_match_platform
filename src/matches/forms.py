@@ -42,6 +42,10 @@ class TournamentForm(forms.Form):
         return self.cleaned_data.get("event_type") or Tournament.EventType.SINGLES
 
 
+class TournamentEditForm(TournamentForm):
+    revision = forms.CharField(widget=forms.HiddenInput)
+
+
 class FixtureForm(forms.Form):
     player_a = forms.ModelChoiceField(label="选手一", queryset=User.objects.none(), empty_label="请选择")
     player_b = forms.ModelChoiceField(label="选手二", queryset=User.objects.none(), empty_label="请选择")

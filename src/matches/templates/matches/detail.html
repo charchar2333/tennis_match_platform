@@ -15,6 +15,7 @@
     </div>
     {% if can_manage %}
       <div class="actions">
+        <a class="button outline" href="{% url 'tournament-edit' tournament.pk %}">编辑赛事</a>
         {% if tournament.published %}
           <a class="button" href="{% url 'fixture-create' tournament.pk %}">{% include 'icon.html' with name="plus" %}安排场次</a>
           <a class="button outline" href="{% url 'assistant-schedule-workflow' tournament.pk %}">{% include 'icon.html' with name="sparkle" %}排赛草案</a>

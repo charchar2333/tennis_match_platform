@@ -18,7 +18,7 @@
       {% if user.is_authenticated %}
         <div class="nav-links">
           <a href="{% url 'home' %}" {% if route == 'home' %}aria-current="page"{% endif %}>首页</a>
-          <a href="{% url 'tournament-list' %}" {% if route == 'tournament-list' or route == 'tournament-detail' or route == 'tournament-create' or route == 'tournament-registrations' or route == 'fixture-create' or route == 'fixture-edit' or route == 'result-record' %}aria-current="location"{% endif %}>赛事中心</a>
+          <a href="{% url 'tournament-list' %}" {% if route == 'tournament-list' or route == 'tournament-detail' or route == 'tournament-create' or route == 'tournament-edit' or route == 'tournament-registrations' or route == 'fixture-create' or route == 'fixture-edit' or route == 'result-record' %}aria-current="location"{% endif %}>赛事中心</a>
           <a href="{% url 'notice-list' %}" {% if route == 'notice-list' or route == 'notice-detail' or route == 'notice-create' or route == 'notice-edit' %}aria-current="location"{% endif %}>赛事公告</a>
           <a href="{% url 'guide-list' %}" {% if route == 'guide-list' or route == 'guide-detail' or route == 'guide-create' or route == 'guide-edit' %}aria-current="location"{% endif %}>社团指南</a>
           <a href="{% url 'assistant-workspace' %}" {% if route == 'assistant-workspace' or route == 'assistant-schedule-workflow' or route == 'assistant-reassignment-workflow' %}aria-current="location"{% endif %}>赛事助手</a>
