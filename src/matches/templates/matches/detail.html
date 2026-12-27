@@ -15,6 +15,7 @@
     </div>
     {% if can_manage %}
       <div class="actions">
+        <a class="button outline" href="{% url 'tournament-edit' tournament.pk %}">编辑赛事</a>
         {% if tournament.published %}
           <a class="button" href="{% url 'fixture-create' tournament.pk %}">{% include 'icon.html' with name="plus" %}安排场次</a>
           <a class="button outline" href="{% url 'assistant-schedule-workflow' tournament.pk %}">{% include 'icon.html' with name="sparkle" %}排赛草案</a>
@@ -22,7 +23,7 @@
         {% else %}
           <form method="post" action="{% url 'tournament-publish' tournament.pk %}"
                 data-confirm="发布「{{ tournament.name }}」后，所有登录用户可查看赛事，选手可在报名时段内直接报名。">
-            {% csrf_token %}<input type="hidden" name="return_to" value="event"><button>发布赛事</button>
+            {% csrf_token %}<input type="hidden" name="return_to" value="event"><input type="hidden" name="revision" value="{{ tournament_revision }}"><button>发布赛事</button>
           </form>
         {% endif %}
         <a class="button outline" href="{% url 'tournament-registrations' tournament.pk %}">{% include 'icon.html' with name="players" %}查看报名名单 · {{ registration_count }}</a>

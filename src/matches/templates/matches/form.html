@@ -16,6 +16,11 @@
         {% elif form.scheduled_at %}
           <p>比赛时间按北京时间填写。主裁可留空，发布后由裁判认领。</p>
           {% if fixture.schedule_published %}<p class="warning">本场赛程已发布，保存后立即生效。{% if fixture.winner %}更换选手会清空待发布的赛果。{% endif %}</p>{% endif %}
+        {% elif editing_event %}
+          <p>报名时间按北京时间填写。{% if tournament.published %}赛事已发布，保存后立即生效。{% else %}保存后仍为草稿。{% endif %}</p>
+          {% if registration_count %}
+            <p class="warning">已有 {{ registration_count }} 人报名，不能推迟报名开始时间，也不能将截止时间提前到过去。已有报名和场次会保留。</p>
+          {% endif %}
         {% else %}
           <p>按北京时间填写报名时段，保存草稿后可核对并发布。</p>
         {% endif %}
@@ -36,7 +41,7 @@
         {% endfor %}
         <div class="actions">
           <a class="button secondary" href="{% if tournament %}{% url 'tournament-detail' tournament.pk %}{% else %}{% url 'tournament-list' %}{% endif %}">取消</a>
-          <button {% if short_roster or result_blocked_reason %}disabled{% endif %}>{% if form.signup_start %}保存草稿{% elif form.winner_id %}保存赛果{% else %}保存场次{% endif %}</button>
+          <button {% if short_roster or result_blocked_reason %}disabled{% endif %}>{% if editing_event %}保存修改{% elif form.signup_start %}保存草稿{% elif form.winner_id %}保存赛果{% else %}保存场次{% endif %}</button>
         </div>
       </form>
     </section>

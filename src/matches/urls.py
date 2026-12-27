@@ -6,6 +6,7 @@ urlpatterns = [
     path("", views.tournament_list, name="tournament-list"),
     path("new/", views.tournament_create, name="tournament-create"),
     path("<int:pk>/", views.tournament_detail, name="tournament-detail"),
+    path("<int:pk>/edit/", views.tournament_edit, name="tournament-edit"),
     path("<int:pk>/publish/", views.tournament_publish, name="tournament-publish"),
     path("<int:pk>/register/", views.register, name="tournament-register"),
     path("<int:pk>/registrations/", views.tournament_registrations, name="tournament-registrations"),

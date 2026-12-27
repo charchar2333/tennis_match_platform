@@ -12,6 +12,7 @@ ACTION_LABELS = {
     "leave_submit": "提交请假申请",
     "leave_decide": "审批请假申请",
     "tournament_create": "创建赛事",
+    "tournament_edit": "编辑赛事",
     "tournament_publish": "发布赛事",
     "player_register": "选手报名",
     "fixture_create": "安排场次",

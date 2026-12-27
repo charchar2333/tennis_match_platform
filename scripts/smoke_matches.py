@@ -126,6 +126,12 @@ def exercise(port, password):
     def stamp(value):
         return value.isoformat(timespec="seconds").split("+")[0]
 
+    def form_field(page, action_path, field_name):
+        pattern = rf'<form[^>]*action="{re.escape(action_path)}"[^>]*>(.*?)</form>'
+        match = re.search(pattern, page, re.S)
+        assert match, (action_path, field_name)
+        return Inputs(match.group(1)).fields[field_name]
+
     # 1. 创建并发布网球单打赛事（含赛制说明）与关联赛事公告
     _, event, _ = staff.post("/matches/new/", {
         "name": "网球社秋季单打现场演示",
@@ -135,7 +141,8 @@ def exercise(port, password):
         "signup_end": stamp(now + timedelta(days=1)),
     })
     a.request("GET", event, expected=404)
-    staff.post(event + "publish/", {"return_to": "event"})
+    publish_revision = form_field(staff.get(event), event + "publish/", "revision")
+    staff.post(event + "publish/", {"return_to": "event", "revision": publish_revision})
 
     _, notice_url, _ = staff.post("/notices/new/", {
         "title": "秋季单打签到须知",
@@ -169,12 +176,6 @@ def exercise(port, password):
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(arrange, (staff, manager))) == [302, 400]
-
-    def form_field(page, action_path, field_name):
-        pattern = rf'<form[^>]*action="{re.escape(action_path)}"[^>]*>(.*?)</form>'
-        match = re.search(pattern, page, re.S)
-        assert match, (action_path, field_name)
-        return Inputs(match.group(1)).fields[field_name]
 
     # 同一对选手在 60 分钟间隔内排第二场被拒绝，间隔 2 小时后成功
     staff.post(event + "fixtures/new/", {**data, "court": "演示二号场"}, expected=400)

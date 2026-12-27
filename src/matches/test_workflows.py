@@ -13,6 +13,7 @@ from django.utils import timezone
 from audit.models import AuditLog
 from leave.models import LeaveRequest, LeaveStatus
 from matches.models import Fixture, Registration, Tournament
+from matches.services import tournament_revision
 from org.models import Role, User, WorkGroup
 
 
@@ -152,7 +153,7 @@ class MatchWorkflowTests(TestCase):
         event = Tournament.objects.get(name=self.event_data()["name"])
         self.assertFalse(event.published)
         self.assertEqual(event.signup_end, self.event.signup_end)
-        self.assertEqual(self.post("tournament-publish", event).status_code, 200)
+        self.assertEqual(self.post("tournament-publish", event, {"revision": tournament_revision(event)}).status_code, 200)
         event.refresh_from_db()
         self.assertTrue(event.published)
         self.assertEqual(AuditLog.objects.filter(actor=self.staff, action="tournament_publish").count(), 1)
@@ -443,6 +444,7 @@ class MatchWorkflowTests(TestCase):
         for user in (self.player_a, self.referee):
             self.client.force_login(user)
             for name, obj in (
+                ("tournament-edit", self.event),
                 ("tournament-publish", self.event), ("fixture-create", self.event),
                 ("schedule-publish", fixture), ("result-record", fixture), ("publish-result", fixture),
             ):
@@ -478,7 +480,8 @@ class MatchWorkflowTests(TestCase):
         client = Client(enforce_csrf_checks=True)
         client.force_login(self.staff)
         for name, args in (
-            ("tournament-create", []), ("tournament-publish", [self.event.pk]),
+            ("tournament-create", []), ("tournament-edit", [self.event.pk]),
+            ("tournament-publish", [self.event.pk]),
             ("fixture-create", [self.event.pk]), ("schedule-publish", [fixture.pk]),
             ("result-record", [fixture.pk]), ("publish-result", [fixture.pk]),
         ):

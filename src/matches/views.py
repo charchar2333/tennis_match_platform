@@ -10,7 +10,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from audit.services import client_ip
 from matches import services
 from matches.catalog import catalog, filtered_catalog, visible_events
-from matches.forms import FixtureForm, ResultForm, TournamentForm
+from matches.forms import FixtureForm, ResultForm, TournamentEditForm, TournamentForm
 from matches.leave_bridge import active_leave_subquery
 from matches.models import STAFF_ROLES, Fixture, Registration, Tournament
 from matches.ranking import published_results, standings
@@ -87,6 +87,7 @@ def tournament_detail(request, pk):
         )
     return render(request, "matches/detail.html", {
         "tournament": tournament,
+        "tournament_revision": services.tournament_revision(tournament) if can_manage else "",
         "can_manage": can_manage,
         "schedule": schedule,
         "results": results,
@@ -122,13 +123,39 @@ def tournament_create(request):
 
 
 @login_required
+@require_http_methods(["GET", "POST"])
+def tournament_edit(request, pk):
+    require_role(request.user, *STAFF_ROLES)
+    tournament = get_object_or_404(Tournament, pk=pk)
+    initial = {field: getattr(tournament, field) for field in TournamentForm.base_fields}
+    initial["revision"] = services.tournament_revision(tournament)
+    form = TournamentEditForm(request.POST if request.method == "POST" else None, initial=initial)
+    if form.is_valid():
+        try:
+            services.reject_target_state(request.POST)
+            services.update_tournament(request.user, tournament, ip=client_ip(request), **form.cleaned_data)
+        except services.MatchError as exc:
+            form.add_error(None, str(exc))
+        else:
+            messages.success(request, "赛事信息已保存。")
+            return redirect("tournament-detail", pk=pk)
+    return render(request, "matches/form.html", {
+        "form": form, "title": "编辑赛事", "tournament": tournament,
+        "editing_event": True, "registration_count": tournament.registrations.count(),
+    }, status=400 if form.is_bound else 200)
+
+
+@login_required
 @require_POST
 def tournament_publish(request, pk):
     require_role(request.user, *STAFF_ROLES)
     tournament = get_object_or_404(Tournament, pk=pk)
     try:
         services.reject_target_state(request.POST)
-        services.publish_tournament(request.user, tournament, client_ip(request))
+        services.publish_tournament(
+            request.user, tournament, client_ip(request),
+            expected_revision=request.POST.get("revision", ""),
+        )
     except services.MatchError as exc:
         return _error(request, tournament, exc)
     return _done(request, tournament, "赛事已发布，选手可在报名时段内报名。", id=pk, published=True)
