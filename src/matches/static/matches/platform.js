@@ -9,6 +9,62 @@ for (const password of document.querySelectorAll(".password input")) {
   });
 }
 
+const registration = document.querySelector("#registration");
+if (registration) {
+  const send = document.querySelector("#send-code");
+  send.hidden = false;
+  const status = document.querySelector("#delivery-status");
+  const email = registration.elements.email;
+  let timer;
+  email.addEventListener("input", () => {
+    clearInterval(timer);
+    send.disabled = false;
+    send.textContent = "发送验证码";
+    status.textContent = "";
+  });
+  send.addEventListener("click", async event => {
+    event.preventDefault();
+    if (!email.reportValidity()) return;
+    const address = email.value;
+    send.disabled = true;
+    status.setAttribute("role", "status");
+    status.textContent = "正在发送…";
+    try {
+      const response = await fetch(registration.action, {
+        method: "POST",
+        headers: { Accept: "application/json" },
+        body: new URLSearchParams({
+          action: "send_code", email: address,
+          csrfmiddlewaretoken: registration.elements.csrfmiddlewaretoken.value,
+        }),
+      });
+      const result = await response.json();
+      if (email.value !== address) return;
+      status.textContent = result.message;
+      if (!response.ok) {
+        status.setAttribute("role", "alert");
+        send.disabled = false;
+        return;
+      }
+      let seconds = 60;
+      send.textContent = "60 秒后重新发送";
+      registration.elements.code.focus();
+      clearInterval(timer);
+      timer = setInterval(() => {
+        seconds -= 1;
+        send.textContent = seconds ? seconds + " 秒后重新发送" : "重新发送";
+        if (!seconds) {
+          clearInterval(timer);
+          send.disabled = false;
+        }
+      }, 1000);
+    } catch {
+      status.textContent = "发送失败，请刷新页面后重试。";
+      send.disabled = false;
+    }
+  });
+}
+
 const sections = document.querySelector(".sections");
 if (sections) {
   const links = Array.from(sections.querySelectorAll("a"));

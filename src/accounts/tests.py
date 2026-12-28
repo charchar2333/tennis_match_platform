@@ -4,11 +4,12 @@ from unittest.mock import patch
 
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.core import mail
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import LoginLock
+from accounts.models import CampusRegistration, LoginLock
 from accounts.services import GENERIC_FAILURE, LOCKED_MESSAGE, PasswordChangeError, change_password
 from audit.models import AuditLog
 from org.models import Role, User
@@ -17,11 +18,20 @@ from org.models import Role, User
 class RegistrationTests(TestCase):
     def setUp(self):
         self.url = reverse("register")
-        self.data = {"username": "new_player", "password1": "Court1234", "password2": "Court1234"}
+        self.data = {"username": "new_player", "password1": "Court1234", "password2": "Court1234",
+                     "email": "player@sjtu.edu.cn", "code": "012345"}
+
+    def send(self, address=None, code=12345):
+        with patch("accounts.verification.secrets.randbelow", return_value=code):
+            return self.client.post(self.url, {"action": "send_code", "email": address or self.data["email"]},
+                                    HTTP_ACCEPT="application/json")
 
     def test_registration_login_and_audit(self):
         for name in ("home", "login"):
             self.assertContains(self.client.get(reverse(name)), self.url)
+        self.assertEqual(self.send().status_code, 200)
+        self.assertEqual(mail.outbox[0].to, [self.data["email"]])
+        self.assertIn(self.data["code"], mail.outbox[0].body)
         response = self.client.post(self.url, {
             **self.data, "role": "manager", "is_staff": "1", "is_superuser": "1", "work_group": "1",
         }, follow=True)
@@ -34,15 +44,21 @@ class RegistrationTests(TestCase):
         log = AuditLog.objects.get(action="account_register", actor=user)
         self.assertEqual(log.target, f"用户 #{user.pk}")
         self.assertEqual(log.ip, "127.0.0.1")
-        login = self.client.post(reverse("login"), {"username": user.username, "password": self.data["password1"]})
+        self.assertEqual(user.email, self.data["email"])
+        self.assertEqual(user.campus_registration.digest, "")
+        login = self.client.post(reverse("login"), {"username": user.email.upper(), "password": self.data["password1"]})
         self.assertRedirects(login, reverse("home"))
         self.assertRedirects(self.client.get(self.url), reverse("home"))
 
-    def test_full_width_username_works_for_registration_and_login(self):
+    def test_display_name_is_normalized_and_login_requires_verified_email(self):
         username = "球员Ａ１２"
+        self.data["email"] = "student@alumni.sjtu.edu.cn"
+        self.send()
         self.assertRedirects(self.client.post(self.url, {**self.data, "username": username}), reverse("login"))
         user = User.objects.get(username="球员A12")
         response = self.client.post(reverse("login"), {"username": username, "password": self.data["password1"]})
+        self.assertContains(response, GENERIC_FAILURE)
+        response = self.client.post(reverse("login"), {"username": user.email, "password": self.data["password1"]})
         self.assertRedirects(response, reverse("home"))
         self.assertEqual(self.client.session["_auth_user_id"], str(user.pk))
         self.client.post(self.url, {**self.data, "username": "another"})
@@ -50,7 +66,7 @@ class RegistrationTests(TestCase):
 
     def test_rejects_duplicate_weak_or_mismatched_input(self):
         User.objects.create_user("existing")
-        for changes in ({"username": "EXISTING"}, {"password2": "Different9"},
+        for changes in ({"username": "EXISTING"}, {"username": "a@sjtu.edu.cn"}, {"password2": "Different9"},
                         {"password1": "short1", "password2": "short1"},
                         {"password1": "abcdefgh", "password2": "abcdefgh"}):
             with self.subTest(fields=list(changes)):
@@ -65,10 +81,68 @@ class RegistrationTests(TestCase):
         client = Client(enforce_csrf_checks=True)
         self.assertContains(client.get(self.url), "csrfmiddlewaretoken")
         self.assertEqual(client.post(self.url, self.data).status_code, 403)
+        self.assertEqual(client.post(self.url, {"action": "send_code", "email": self.data["email"]}).status_code, 403)
+        self.send()
         with patch("accounts.views.record", side_effect=RuntimeError("audit unavailable")):
             with self.assertRaises(RuntimeError):
                 self.client.post(self.url, self.data)
         self.assertFalse(User.objects.exists())
+        self.assertRedirects(self.client.post(self.url, self.data), reverse("login"))
+
+    def test_domains_and_no_bypass(self):
+        for address in ("x@qq.com", "x@sjtu.edu.cn.example.com", "x@lab.sjtu.edu.cn", "x@y@sjtu.edu.cn"):
+            self.assertEqual(self.send(address).status_code, 400)
+            self.assertEqual(self.client.post(self.url, {**self.data, "email": address}).status_code, 400)
+        self.assertEqual(self.client.post(self.url, self.data).status_code, 400)
+        self.assertFalse(mail.outbox)
+        self.assertFalse(User.objects.exists())
+
+    def test_throttle_binding_replacement_and_replay(self):
+        self.assertEqual(self.send().status_code, 200)
+        self.assertEqual(self.send(self.data["email"].upper()).status_code, 429)
+        self.assertEqual(len(mail.outbox), 1)
+        wrong = self.client.post(self.url, {**self.data, "email": "other@sjtu.edu.cn"})
+        self.assertEqual(wrong.status_code, 400)
+        CampusRegistration.objects.update(sent_at=timezone.now() - timedelta(seconds=61))
+        self.assertEqual(self.send(code=234567).status_code, 200)
+        self.assertEqual(self.client.post(self.url, self.data).status_code, 400)
+        self.data["code"] = "234567"
+        self.assertRedirects(self.client.post(self.url, self.data), reverse("login"))
+        self.send()
+        self.assertEqual(len(mail.outbox), 2)
+        self.assertEqual(self.client.post(self.url, {**self.data, "username": "replay"}).status_code, 400)
+        self.assertEqual(User.objects.count(), 1)
+
+    def test_attempt_limit_expiry_and_privacy(self):
+        self.send()
+        self.assertNotEqual(CampusRegistration.objects.get().digest, self.data["code"])
+        for _ in range(5):
+            r = self.client.post(self.url, {**self.data, "code": "999999"})
+            self.assertNotContains(r, "999999", status_code=400)
+        self.assertEqual(self.client.post(self.url, self.data).status_code, 400)
+        CampusRegistration.objects.update(attempts=0, sent_at=timezone.now() - timedelta(minutes=5))
+        self.assertEqual(self.client.post(self.url, self.data).status_code, 400)
+        self.assertFalse(User.objects.exists())
+        for log in AuditLog.objects.all():
+            for secret in (self.data["email"], self.data["code"], "999999"):
+                self.assertNotIn(secret, str(log.target) + log.before_state + log.after_state)
+
+    def test_delivery_failure_allows_retry(self):
+        with patch("accounts.verification.send_mail", side_effect=OSError):
+            self.assertEqual(self.send().status_code, 503)
+        self.assertFalse(CampusRegistration.objects.exists())
+        self.assertEqual(self.send().status_code, 200)
+
+    def test_smtp_requires_configuration(self):
+        with self.settings(EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend", EMAIL_HOST=""):
+            self.assertEqual(self.send().status_code, 503)
+        self.assertFalse(CampusRegistration.objects.exists())
+
+    def test_limit_by_sender_ip(self):
+        for index in range(10):
+            self.assertEqual(self.send(f"test{index}@sjtu.edu.cn").status_code, 200)
+        self.assertEqual(self.send().status_code, 429)
+        self.assertEqual(len(mail.outbox), 10)
 
 
 class LoginPolicyTests(TestCase):
