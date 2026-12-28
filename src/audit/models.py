@@ -3,6 +3,9 @@ from django.conf import settings
 from django.db import models
 
 ACTION_LABELS = {
+    "registration_code_sent": "发送注册验证码",
+    "registration_code_failed": "注册邮件发送失败",
+    "registration_code_invalid": "注册验证码校验失败",
     "account_register": "注册选手账号",
     "login_success": "登录成功",
     "login_failure": "登录失败",

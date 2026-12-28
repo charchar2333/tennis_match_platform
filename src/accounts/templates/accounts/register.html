@@ -4,16 +4,25 @@
   <section class="login-portal" aria-labelledby="register-heading">
     <div class="login-portal__card">
       <h1 id="register-heading">注册选手账号</h1>
-      <p class="login-portal__note">自助注册仅开通选手账号。裁判和工作人员权限由管理人员分配。</p>
-      <form method="post" action="{% url 'register' %}">
+      <p class="login-portal__note">请验证交大校园邮箱或校友邮箱。注册后使用邮箱和口令登录，仅开通选手权限。</p>
+      <form method="post" action="{% url 'register' %}" id="registration">
         {% csrf_token %}
         {{ form.non_field_errors }}
         {% for field in form %}
           <div class="login-portal__field">
             {{ field.label_tag }}
-            {% if field.name == 'username' %}
+            {% if field.name == 'email' %}
               {{ field }}
-              <small id="{{ field.auto_id }}_helptext">可用中文、字母、数字及 @ . + - _，最多 150 个字符。</small>
+              <small>支持 @sjtu.edu.cn 和 @alumni.sjtu.edu.cn</small>
+              <button class="outline" type="button" id="send-code" hidden>发送验证码</button>
+              <noscript><button class="outline" type="submit" name="action" value="send_code" formnovalidate>发送验证码</button></noscript>
+              <small id="delivery-status" role="status">{{ info }}</small>
+            {% elif field.name == 'code' %}
+              {{ field }}
+              <small>5 分钟内有效，请使用最新验证码。</small>
+            {% elif field.name == 'username' %}
+              {{ field }}
+              <small id="{{ field.auto_id }}_helptext">昵称公开显示，请勿填写邮箱。</small>
             {% else %}
               <div class="password">
                 {{ field }}
