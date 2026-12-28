@@ -9,8 +9,8 @@
         {% csrf_token %}
         {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
         <div class="login-portal__field">
-          <label for="id_username">用户名</label>
-          <input id="id_username" name="username" autocomplete="username" autocapitalize="none" maxlength="150" value="{{ username }}" placeholder="请输入用户名" required>
+          <label for="id_username">校园邮箱或原账号用户名</label>
+          <input id="id_username" name="username" autocomplete="username" autocapitalize="none" maxlength="150" value="{{ username }}" placeholder="新注册选手请使用校园邮箱" required>
         </div>
         <div class="login-portal__field">
           <label for="id_password">口令</label>

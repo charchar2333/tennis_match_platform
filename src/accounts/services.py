@@ -13,7 +13,7 @@ from accounts.models import LoginLock
 from audit.services import client_ip, record
 from org.models import User
 
-GENERIC_FAILURE = "用户名或口令不正确"
+GENERIC_FAILURE = "账号或口令不正确"
 LOCKED_MESSAGE = "账号已锁定，请稍后再试"
 FAILURE_LIMIT = 5
 LOCK_MINUTES = 10
@@ -38,7 +38,10 @@ def login_with_policy(request, username, password):
     except ValidationError:
         record(action="login_failure", ip=ip, after="invalid_username")
         return LoginResult(False, GENERIC_FAILURE)
-    user = User.objects.filter(username=username).first()
+    # 新选手的昵称仅供展示。保留旧账号的用户名登录，避免影响存量角色。
+    user = User.objects.filter(username=username, campus_registration__isnull=True).first()
+    if user is None and "@" in username:
+        user = User.objects.filter(campus_registration__email=username.lower()).first()
     if user is not None and _is_locked(user, now):
         record(actor=user, action="login_failure", ip=ip, after="locked")
         return LoginResult(False, LOCKED_MESSAGE)

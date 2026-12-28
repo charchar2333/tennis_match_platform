@@ -363,6 +363,10 @@ dialog::backdrop { background: #081f1aa6; }
 }
 .login-portal form, .login-portal__field { display: grid; }
 .login-portal form { gap: 1.65rem; }
+#registration { gap: 1rem; }
+#registration #send-code { min-block-size: 2.5rem; }
+#delivery-status:empty { display: none; }
+#delivery-status[role="alert"] { color: #98391f; }
 .login-portal__field { gap: .5rem; }
 .login-portal__note { margin: -0.65rem 0 1.25rem; color: var(--muted); font-size: .925rem; }
 .login-portal .errorlist { margin: 0; font-size: .9rem; }

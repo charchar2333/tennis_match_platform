@@ -14,3 +14,15 @@ class LoginLock(models.Model):
 
     class Meta:
         verbose_name = "登录锁定"
+
+
+class CampusRegistration(models.Model):
+    """未验证时保存短期凭据，注册完成后只保留邮箱与账号的绑定。"""
+    email = models.EmailField(primary_key=True)
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.CASCADE,
+        related_name="campus_registration",
+    )
+    sent_at = models.DateTimeField(null=True, db_index=True)
+    digest = models.CharField(max_length=64, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
